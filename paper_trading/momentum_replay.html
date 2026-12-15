@@ -361,6 +361,7 @@ body.shortside #univ{opacity:.4;pointer-events:none}
   <div id="port"></div>
   <div class="sec"><h2>Discretionary portfolio</h2><span class="mut">Your own trades, at the close of the day shown · before costs and tax</span></div>
   <label class="autoexit"><input type="checkbox" id="autox"> Auto exit after 2 closes in a row below the stock's EMA20</label>
+    <label class="autoexit"><input type="checkbox" id="riskx"> Risk size: 1% of ₹22 lakh per trade, stop = lower of day low and entry minus 20-day ATR%</label>
   <label class="autoexit"><input type="checkbox" id="trail40"> EMA40 trail: exit on the first close below the stock's EMA40</label>
   <form class="add" id="pform">
     <button class="mini" type="button" id="psq">Square off all</button>
@@ -580,19 +581,46 @@ const exitOf = t => autoExit(t) || t.o;
 const isOpen = (sym, i) => trades.some(t => t.s === sym && t.i <= days[i].d && (!exitOf(t) || exitOf(t) > days[i].d));
 const openTrade = (sym, i) => trades.find(t => t.s === sym && t.i <= days[i].d && (!exitOf(t) || exitOf(t) > days[i].d));
 const rupees = v => (v<0?'-':'+') + '₹' + Math.abs(Math.round(v)).toLocaleString("en-IN");
+// ---- risk size: risk 1% of the account per trade; stop = the lower of the day's low and entry minus 20-day ATR% (shorts mirror it)
+const RISK = {on: false, eq: 2200000, pct: 1};
+const RKEY = "papertrading.risk";
+try { RISK.on = JSON.parse(localStorage.getItem(RKEY)) === true; } catch(e) {}
+function riskPlan(sym, i, dir){
+  const cs = candleSeries(sym, i);
+  if(cs.length < 22) return {err: sym + " has less than 21 days of history for a 20-day ATR"};
+  const last = cs[cs.length - 1];
+  if(last.k !== i) return {err: sym + " has no candle on this day"};
+  let sum = 0;
+  for(let k = cs.length - 20; k < cs.length; k++){ const b = cs[k], pc = cs[k - 1].c; sum += Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)); }
+  const c = last.c, atrPct = sum / 20 / c;
+  const stop = dir === -1 ? Math.max(last.h, c * (1 + atrPct)) : Math.min(last.l, c * (1 - atrPct));
+  const per = Math.abs(stop - c);
+  if(!(per > 0)) return {err: "Stop is at the entry price"};
+  const risk = RISK.eq * RISK.pct / 100, qty = Math.floor(risk / per);
+  return {c, stop, atrPct, risk, per, qty, amt: qty * c};
+}
 function buy(sym, dir){
   dir = dir === -1 ? -1 : 1;
   const i = idxFor(cur), msg = $("pmsg"); msg.textContent = "";
   sym = sym.trim().toUpperCase();
-  const amt = 100000;                 // rupees per trade
+  let amt = 100000;                   // rupees per trade (fixed mode)
   if(!stockMap.has(sym)) return msg.textContent = "Unknown symbol";
   if(!(amt > 0)) return msg.textContent = "Enter an amount";
   const q = priceAt(sym, i);
   if(!q || q.stale) return msg.textContent = sym + " has no price on this day";
   if(trades.some(t => t.s === sym && (!exitOf(t) || exitOf(t) > days[i].d))) return msg.textContent = sym + " already has a trade open on or after this day";
   if(dir === -1 && !inFno(sym, days[i].d)) return msg.textContent = sym + " is not in F&O on this day, so it cannot be shorted";
-  trades.push(Object.assign({id: Date.now() + Math.random(), s: sym, i: days[i].d, a: amt, o: null}, dir === -1 ? {d: -1} : {}));
+  let extra = {}, riskMsg = "";
+  if(RISK.on){
+    const rp = riskPlan(sym, i, dir);
+    if(rp.err) return msg.textContent = rp.err;
+    if(rp.qty < 1) return msg.textContent = `Stop is ₹${rp.per.toFixed(2)} from the price, so 1% risk (₹${Math.round(rp.risk).toLocaleString("en-IN")}) buys less than one share`;
+    amt = rp.amt; extra = {q: rp.qty, sl: rp.stop};
+    riskMsg = `Risk size: ${rp.qty} shares at ₹${rp.c.toFixed(2)}, stop ₹${rp.stop.toFixed(2)} (${(rp.per / rp.c * 100).toFixed(1)}% away), risking ₹${Math.round(rp.qty * rp.per).toLocaleString("en-IN")}`;
+  }
+  trades.push(Object.assign({id: Date.now() + Math.random(), s: sym, i: days[i].d, a: amt, o: null}, dir === -1 ? {d: -1} : {}, extra));
   save(); show(cur);
+  if(riskMsg) msg.textContent = riskMsg;
   const day = days[i].d, open = trades.filter(t => t.i <= day && (!exitOf(t) || exitOf(t) > day));
   if(open.length >= 10) snackHtml(`<div><b>${open.length} stocks held</b> in your portfolio<small>${esc(sym)} ${dir === -1 ? 'shorted' : 'bought'} · ₹${open.reduce((s, t) => s + t.a, 0).toLocaleString("en-IN")} invested</small></div>`, "full");
 }
@@ -626,6 +654,8 @@ function exitTrade(id){
 }
 $("autox").checked = autoOn;
 $("autox").onchange = e => { autoOn = e.target.checked; try { localStorage.setItem(AKEY, autoOn ? "1" : "0"); } catch(x) {} show(cur); };
+$("riskx").checked = RISK.on;
+$("riskx").onchange = e => { RISK.on = e.target.checked; try { localStorage.setItem(RKEY, JSON.stringify(RISK.on)); } catch(x) {} };
 $("trail40").checked = trailOn;
 $("trail40").onchange = e => { trailOn = e.target.checked; try { localStorage.setItem(TKEY, trailOn ? "1" : "0"); } catch(x) {} show(cur); };
 // ---- collapse and expand: M10 portfolio, open trades, exited trades
