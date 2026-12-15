@@ -625,6 +625,7 @@ function riskPlan(sym, i, dir){
   return {c, stop, atrPct, risk, per, qty, amt: qty * c};
 }
 function buy(sym, dir){
+  flushShow();
   dir = dir === -1 ? -1 : 1;
   const i = idxFor(cur), msg = $("pmsg"); msg.textContent = "";
   sym = sym.trim().toUpperCase();
@@ -663,6 +664,7 @@ function sqLabel(i){
 }
 function sqDisarm(){ clearTimeout(sqTimer); sqTimer = null; sqLabel(); }
 $("psq").onclick = () => {
+  flushShow();
   const i = idxFor(cur), open = openNow(i); if(!open.length) return;
   if(!sqTimer){ sqTimer = setTimeout(sqDisarm, 3500); sqLabel(i); return; }
   const sold = [], skip = [];
@@ -672,6 +674,7 @@ $("psq").onclick = () => {
   if(skip.length) $("pmsg").textContent = skip.join(", ") + " have no price on this day, so " + (skip.length > 1 ? "were" : "was") + " not sold";
 };
 function exitTrade(id){
+  flushShow();
   const i = idxFor(cur), t = trades.find(v => v.id === id); if(!t) return;
   const q = priceAt(t.s, i);
   if(q.stale) return $("pmsg").textContent = t.s + " has no price on this day, so it cannot be sold";
@@ -1094,12 +1097,16 @@ function otherStock(n){
 $("range2").onclick = e => { const b = e.target.closest("button"); if(b){ chartState.bars = +b.dataset.n; chartState.back = 0; drawChart(); } };
 $("mclose").onclick = closeChart;
 $("modal").onclick = e => { if(e.target === $("modal")) closeChart(); };
-$("mbuy").onclick = () => { const mine = openTrade(chartState.sym, idxFor(cur)); if(mine) exitTrade(mine.id); else buy(chartState.sym, side === "short" ? -1 : 1); drawChart(); };
+$("mbuy").onclick = () => { flushShow(); const mine = openTrade(chartState.sym, idxFor(cur)); if(mine) exitTrade(mine.id); else buy(chartState.sym, side === "short" ? -1 : 1); drawChart(); };
 $("sprev").onclick = () => otherStock(-1);
 $("snext").onclick = () => otherStock(1);
 $("dprev").onclick = () => dayStep(-1);
 $("dnext").onclick = () => dayStep(1);
-function dayStep(n){ const i = idxFor(cur) + n; if(i >= 0 && i < days.length) show(days[i].d); }   // trading days, inside the chart
+// day steps are coalesced: fast clicks move a pending target and one redraw runs per frame, so buy and exit are never stuck behind a backlog
+var pendingDay = null, pendingRaf = 0;
+function scheduleShow(date){ pendingDay = date; if(!pendingRaf) pendingRaf = requestAnimationFrame(flushShow); }
+function flushShow(){ if(pendingRaf){ cancelAnimationFrame(pendingRaf); pendingRaf = 0; } if(pendingDay == null) return; const d = pendingDay; pendingDay = null; show(d); }
+function dayStep(n){ const base = pendingDay != null ? idxFor(pendingDay) : idxFor(cur), i = base + n; if(i >= 0 && i < days.length) scheduleShow(days[i].d); }   // trading days, inside the chart
 window.addEventListener("resize", () => drawChart());
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-chart]"); if(!b) return;
@@ -1223,6 +1230,7 @@ function soldBetween(was, now){      // exits that happened while moving forward
 }
 
 function show(date){
+  pendingDay = null;
   // keep the scanner still on screen even when the sections above it change height
   const anchor = $("filter"), before = anchor.getBoundingClientRect().top;
   const was = cur;
