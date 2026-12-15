@@ -672,15 +672,16 @@ document.addEventListener("click", e => {
   try { localStorage.setItem(FKEY, JSON.stringify(folds)); } catch(x) {}
   applyFolds(); discretionary(idxFor(cur));
 });
+var lastClosed = [], lastDay = "";
 function discretionary(i){
-  const today = days[i].d; sqLabel(i);
+  const today = days[i].d; sqLabel(i); lastDay = today;
   const rows = trades.filter(t => t.i <= today && stockMap.has(t.s)).map(t => {
     const out = exitOf(t), open = !out || out > today, a = byDate.get(t.i), b = open ? i : byDate.get(out);
     const g = growth(t.s, a, b);
     return {t, open, out, auto: !open && autoExit(t) === out, in: priceAt(t.s, a), now: priceAt(t.s, b), ret: (g-1)*100*dirOf(t), pl: t.a*(g-1)*dirOf(t)};
   });
   const hidden = trades.filter(t => t.i > today).length;
-  const open = rows.filter(r => r.open), closed = rows.filter(r => !r.open).sort((x,y) => x.out < y.out ? 1 : -1);
+  const open = rows.filter(r => r.open), closed = rows.filter(r => !r.open).sort((x,y) => x.out < y.out ? 1 : -1); lastClosed = closed;
   const sum = (list, f) => list.reduce((a,r) => a + f(r), 0);
   const note = hidden ? `<div class="note">${hidden} trade(s) bought after this day are hidden.</div>` : "";
   if(!rows.length){ $("disc").innerHTML = `<div class="empty">No trades yet. Press Buy next to a stock in the table below.</div>${note}`; return; }
@@ -695,11 +696,22 @@ function discretionary(i){
     (r.open ? '' : `<td>${nice(r.out)}${r.auto ? `<small title="${autoWhy(r.t)}">auto · ${autoWhy(r.t) === "EMA40 trail" ? "EMA40" : "EMA20"}</small>` : ''}</td>`) + `<td class="close">${r.now.p.toFixed(2)}</td><td>${pct(r.ret)}</td><td class="${r.pl>=0?'up':'dn'}">${rupees(r.pl)}</td>` +
     `<td>${r.open ? `<button class="mini" data-exit="${r.t.id}">${dirOf(r.t) === -1 ? 'Cover' : 'Exit'}</button> ` : ''}<button class="mini" data-del="${r.t.id}" title="Remove this trade (for mistakes)">&times;</button></td></tr>`;
   if(open.length) html += foldBar("dopen", "Open trades", open.length) + '<div class="card table dtable' + (folds.dopen ? ' folded' : '') + '"><table><thead><tr><th>Holding</th><th>Bought</th><th class="close">Buy price</th><th class="close">Price now</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dopen">' + open.map(line).join("") + '</tbody></table></div>';
-  if(closed.length) html += foldBar("dclosed", "Exited trades", closed.length) + '<div class="card table dtable' + (folds.dclosed ? ' folded' : '') + '"><table><thead><tr><th>Exited</th><th>Bought</th><th class="close">Buy price</th><th>Sold</th><th class="close">Sell price</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dclosed">' + closed.map(line).join("") + '</tbody></table></div>';
+  if(closed.length) html += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + foldBar("dclosed", "Exited trades", closed.length).replace('class="fold', 'style="width:auto" class="fold') + '<button class="mini" data-dlclosed="1" title="Download the exited trades listed here as a CSV file">Download CSV</button></div>' + '<div class="card table dtable' + (folds.dclosed ? ' folded' : '') + '"><table><thead><tr><th>Exited</th><th>Bought</th><th class="close">Buy price</th><th>Sold</th><th class="close">Sell price</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dclosed">' + closed.map(line).join("") + '</tbody></table></div>';
   if(open.some(r => r.now.stale)) html += '<div class="note">* No price on this day; showing the last traded price.</div>';
   $("disc").innerHTML = html + note;
 }
 { let t = null; new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { if($("pmsg").textContent) $("pmsg").textContent = ""; }, 3000); }).observe($("pmsg"), {childList: true}); }
+function downloadClosed(){
+  if(!lastClosed.length) return $("pmsg").textContent = "No exited trades to download";
+  const head = ["Symbol","Side","Bought","Buy price","Sold","Sell price","Return %","P&L (Rs)","Exit","Amount (Rs)"];
+  const q = v => { const x = v == null ? "" : String(v); return /[",\r\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  const lines = lastClosed.map(r => [r.t.s, dirOf(r.t) === -1 ? "Short" : "Long", r.t.i, r.in.p.toFixed(2), r.out, r.now.p.toFixed(2), r.ret.toFixed(2), r.pl.toFixed(0), r.auto ? "Auto: " + autoWhy(r.t) : "Manual", r.t.a.toFixed(0)].map(q).join(","));
+  const blob = new Blob(["\uFEFF" + [head.join(","), ...lines].join("\r\n") + "\r\n"], {type: "text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = "paper_trading_closed_trades_" + lastDay + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 $("pclear").onclick = () => {
   if(!trades.length) return $("pmsg").textContent = "There are no trades to remove";
   stop();
@@ -714,6 +726,7 @@ $("confirm").addEventListener("click", e => { if(e.target === $("confirm")) $("c
 document.addEventListener("click", e => {
   const d = e.target.dataset || {};
   if(d.buy) buy(d.buy);
+  if(d.dlclosed) downloadClosed();
   if(d.short) buy(d.short, -1);
   if(d.exit) exitTrade(+d.exit);
   if(d.del){ trades = trades.filter(t => t.id !== +d.del); save(); show(cur); }
