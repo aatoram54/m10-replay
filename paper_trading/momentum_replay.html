@@ -947,8 +947,7 @@ function drawChart(fresh){
   $("mbuy").disabled = !last_ || last_.k !== i || (!mine && shortSide && !canShort);
   $("mbuy").classList.toggle("sell", !!mine);
   const r = rankDay(i).rows.find(r => r.s === st.sym);
-  $("chips").innerHTML = r ? [["Rank", r.rank], ["Score", r.score.toFixed(2)], ["1M", sign(r.r[0])+"%"], ["3M", sign(r.r[1])+"%"], ["6M", sign(r.r[2])+"%"],
-    ["R²", r.r2 === null ? "-" : r.r2.toFixed(2)], ["Up−Dn", r.ud === null ? "-" : sign(r.ud,0)]].map(([a,b]) => `<span class="chip">${a} <b>${b}</b></span>`).join("")
+  $("chips").innerHTML = r ? [["R²", r.r2 === null ? "-" : r.r2.toFixed(2)], ["Up−Dn", r.ud === null ? "-" : sign(r.ud,0)]].map(([a,b]) => `<span class="chip">${a} <b>${b}</b></span>`).join("")
     : '<span class="chip">Not ranked on this day</span>';
   if(mine){
     const g = (growth(st.sym, byDate.get(mine.i), i) - 1) * dirOf(mine);
@@ -1029,7 +1028,7 @@ function drawChart(fresh){
   }
   const before = all[all.indexOf(b)-1], move = before ? (b.c/before.c-1)*100 : null;
   $("legend").innerHTML = `<span>${b.k >= 0 ? nice(days[b.k].d) : ''}</span><span>O <b>${money(b.o)}</b></span><span>H <b>${money(b.h)}</b></span><span>L <b>${money(b.l)}</b></span><span>C <b>${money(b.c)}</b></span>` +
-    (move === null ? '' : `<span class="${move>=0?'up':'dn'}">${sign(move,2)}%</span>`) + `<span style="color:${ema}">● EMA20 <b style="color:${ema}">${money(b.e)}</b></span><span>Value ₹${(b.v/1e7).toLocaleString("en-IN",{maximumFractionDigits:1})} Cr</span>`;
+    (move === null ? '' : `<span class="${move>=0?'up':'dn'}">${sign(move,2)}%</span>`) + `${(() => { const ix = b.k >= 0 ? days[b.k] : null; if(!ix) return ""; const bull = ix.n > ix.e; return `<span class="${bull?'up':'dn'}">${bull ? "▲ Bull" : "▼ Bear"} · Nifty 500 ${bull ? "above" : "below"} EMA40</span>`; })()}`;
 }
 function otherStock(n){
   const st = chartState;
