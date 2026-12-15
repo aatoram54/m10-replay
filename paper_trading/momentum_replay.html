@@ -362,6 +362,7 @@ body.shortside #univ{opacity:.4;pointer-events:none}
   <div class="sec"><h2>Discretionary portfolio</h2><span class="mut">Your own trades, at the close of the day shown · before costs and tax</span></div>
   <label class="autoexit"><input type="checkbox" id="autox"> Auto exit after 2 closes in a row below the stock's EMA20</label>
     <label class="autoexit"><input type="checkbox" id="riskx"> Risk size: 1% of ₹10 lakh per trade, stop = lower of day low and entry minus 20-day ATR%</label>
+  <label class="autoexit"><input type="checkbox" id="r1x"> R1 exit: sell at the close when the loss is more than 1R (trades bought with risk size on)</label>
   <label class="autoexit"><input type="checkbox" id="trail40"> EMA40 trail: exit on the first close below the stock's EMA40</label>
   <form class="add" id="pform">
     <button class="mini" type="button" id="psq">Square off all</button>
@@ -552,6 +553,27 @@ const AKEY = "m10replay.auto";
 let autoOn = true; try { autoOn = localStorage.getItem(AKEY) !== "0"; } catch(e) {}
 const TKEY = "m10replay.trail40";
 let trailOn = false; try { trailOn = localStorage.getItem(TKEY) === "1"; } catch(e) {}
+// ---- R1 exit: sell at the close once the loss from entry is more than 1R (R = entry to stop, set when a trade is bought with risk size on)
+const R1KEY = "papertrading.r1";
+let r1On = false; try { r1On = JSON.parse(localStorage.getItem(R1KEY)) === true; } catch(e) {}
+const r1Cache = new Map();
+function autoR1(t, dir){            // day index where the close first loses more than 1R, or null; closes after the opening day count
+  if(!r1On || !t.sl || !t.q || !stockMap.has(t.s)) return null;
+  const a = byDate.get(t.i); if(a === undefined) return null;
+  const p0 = priceAt(t.s, a).p; if(!p0) return null;
+  const f = Math.abs(p0 - t.sl) / p0; if(!(f > 0)) return null;     // 1R as a share of the entry price
+  const key = t.s + "|" + a + "|" + dir + "|" + f; if(r1Cache.has(key)) return r1Cache.get(key);
+  const m = stockMap.get(t.s); let scale = 1, ep = 0, c0 = null, out = null;
+  for(let k = m.start; k < m.start + m.len; k++){
+    while(ep < m.ev.length && m.ev[ep][0] <= k) scale *= m.ev[ep++][1];
+    const p = PX[m.off + k - m.start]; if(!p) continue;
+    const c = p * scale;
+    if(k === a) c0 = c;
+    if(k <= a || c0 === null) continue;
+    if(dir * (c / c0 - 1) < -f){ out = k; break; }
+  }
+  r1Cache.set(key, out); return out;
+}
 const autoCache = new Map();
 function autoDay(sym, a, dir){       // index of that day for a trade opened on day a, or null; only closes after the opening day count. A short exits on the mirror image: closes ABOVE the EMA
   dir = dir === -1 ? -1 : 1;
@@ -570,9 +592,12 @@ function autoDay(sym, a, dir){       // index of that day for a trade opened on 
 }
 function autoWhy(t){ return autoPick(t) ? autoPick(t).why : null; }
 function autoPick(t){
-  if(!(autoOn || trailOn) || !stockMap.has(t.s) || !byDate.has(t.i)) return null;
-  const r = autoDay(t.s, byDate.get(t.i), dirOf(t));
-  return r.k !== null && (!t.o || days[r.k].d <= t.o) ? {d: days[r.k].d, why: r.why} : null;
+  if(!(autoOn || trailOn || r1On) || !stockMap.has(t.s) || !byDate.has(t.i)) return null;
+  const dir = dirOf(t), a = byDate.get(t.i);
+  const r = autoDay(t.s, a, dir), k1 = autoR1(t, dir);
+  let k = r.k, why = r.why;
+  if(k1 !== null && (k === null || k1 < k)){ k = k1; why = "R1 stop"; }   // whichever of the rules fires first
+  return k !== null && (!t.o || days[k].d <= t.o) ? {d: days[k].d, why} : null;
 }
 function autoExit(t){                // date of the auto exit when it comes before any exit you made yourself
   const r = autoPick(t); return r ? r.d : null;
@@ -656,6 +681,8 @@ $("autox").checked = autoOn;
 $("autox").onchange = e => { autoOn = e.target.checked; try { localStorage.setItem(AKEY, autoOn ? "1" : "0"); } catch(x) {} show(cur); };
 $("riskx").checked = RISK.on;
 $("riskx").onchange = e => { RISK.on = e.target.checked; try { localStorage.setItem(RKEY, JSON.stringify(RISK.on)); } catch(x) {} };
+$("r1x").checked = r1On;
+$("r1x").onchange = e => { r1On = e.target.checked; try { localStorage.setItem(R1KEY, JSON.stringify(r1On)); } catch(x) {} show(cur); };
 $("trail40").checked = trailOn;
 $("trail40").onchange = e => { trailOn = e.target.checked; try { localStorage.setItem(TKEY, trailOn ? "1" : "0"); } catch(x) {} show(cur); };
 // ---- collapse and expand: M10 portfolio, open trades, exited trades
@@ -693,7 +720,7 @@ function discretionary(i){
     tile("Total profit / loss", rupees(openPl + realised), openPl+realised>=0?'up':'dn') +
     tile("Winning exits", closed.length ? `${closed.filter(r => r.pl > 0).length} of ${closed.length}` : "-") + '</div>';
   const line = (r) => `<tr><td>${cicon(r.t.s)}<span class="name">${esc(r.t.s)}</span>${dirOf(r.t) === -1 ? '<span class="tag short">SHORT</span>' : ''}${r.open && r.now.stale?'*':''}</td><td>${nice(r.t.i)}</td><td class="close">${r.in.p.toFixed(2)}</td>` +
-    (r.open ? '' : `<td>${nice(r.out)}${r.auto ? `<small title="${autoWhy(r.t)}">auto · ${autoWhy(r.t) === "EMA40 trail" ? "EMA40" : "EMA20"}</small>` : ''}</td>`) + `<td class="close">${r.now.p.toFixed(2)}</td><td>${pct(r.ret)}</td><td class="${r.pl>=0?'up':'dn'}">${rupees(r.pl)}</td>` +
+    (r.open ? '' : `<td>${nice(r.out)}${r.auto ? `<small title="${autoWhy(r.t)}">auto · ${autoWhy(r.t) === "R1 stop" ? "R1" : autoWhy(r.t) === "EMA40 trail" ? "EMA40" : "EMA20"}</small>` : ''}</td>`) + `<td class="close">${r.now.p.toFixed(2)}</td><td>${pct(r.ret)}</td><td class="${r.pl>=0?'up':'dn'}">${rupees(r.pl)}</td>` +
     `<td>${r.open ? `<button class="mini" data-exit="${r.t.id}">${dirOf(r.t) === -1 ? 'Cover' : 'Exit'}</button> ` : ''}<button class="mini" data-del="${r.t.id}" title="Remove this trade (for mistakes)">&times;</button></td></tr>`;
   if(open.length) html += foldBar("dopen", "Open trades", open.length) + '<div class="card table dtable' + (folds.dopen ? ' folded' : '') + '"><table><thead><tr><th>Holding</th><th>Bought</th><th class="close">Buy price</th><th class="close">Price now</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dopen">' + open.map(line).join("") + '</tbody></table></div>';
   if(closed.length) html += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + foldBar("dclosed", "Exited trades", closed.length).replace('class="fold', 'style="width:auto" class="fold') + '<button class="mini" data-dlclosed="1" title="Download the exited trades listed here as a CSV file">Download CSV</button></div>' + '<div class="card table dtable' + (folds.dclosed ? ' folded' : '') + '"><table><thead><tr><th>Exited</th><th>Bought</th><th class="close">Buy price</th><th>Sold</th><th class="close">Sell price</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dclosed">' + closed.map(line).join("") + '</tbody></table></div>';
