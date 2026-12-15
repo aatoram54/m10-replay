@@ -534,7 +534,7 @@ function growth(sym, a, i){       // adjusted growth from the close of day a to 
 }
 
 // ---- discretionary trades, kept in this browser
-const KEY = "m10replay.trades";
+const KEY = "papertrading.trades";
 const dirOf = t => t.d === -1 ? -1 : 1;          // 1 = long, -1 = short; trades saved before short mode are long
 let trades = [];
 try { trades = JSON.parse(localStorage.getItem(KEY)) || []; } catch(e) {}
