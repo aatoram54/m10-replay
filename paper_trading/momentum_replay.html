@@ -593,7 +593,7 @@ function riskPlan(sym, i, dir){
   let sum = 0;
   for(let k = cs.length - 20; k < cs.length; k++){ const b = cs[k], pc = cs[k - 1].c; sum += Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)); }
   const c = last.c, atrPct = sum / 20 / c;
-  const stop = dir === -1 ? Math.max(last.h, c * (1 + atrPct)) : Math.min(last.l, c * (1 - atrPct));
+  const stop = dir === -1 ? Math.min(last.h, c * (1 + atrPct)) : Math.max(last.l, c * (1 - atrPct));   // the tighter of the two stops (closest to the entry)
   const per = Math.abs(stop - c);
   if(!(per > 0)) return {err: "Stop is at the entry price"};
   const risk = RISK.eq * RISK.pct / 100, qty = Math.floor(risk / per);
