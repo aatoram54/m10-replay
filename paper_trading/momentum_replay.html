@@ -376,7 +376,7 @@ body.shortside #univ{opacity:.4;pointer-events:none}
   <div class="hifilt" role="group" aria-label="Near a high">
     <button type="button" class="chipbtn" id="hi52" title="Close within the chosen distance of its highest close in the last 252 sessions">Near 52-week high</button>
     <button type="button" class="chipbtn" id="hiath" title="Close within the chosen distance of its highest close since mid-2005, where this page's prices start">Near all-time high</button>
-    <button type="button" class="chipbtn" id="olbtn" title="Only stocks whose open equals their low on the chosen day (same 0.2% step as the candle data)">Open = low</button>
+    <button type="button" class="chipbtn" id="olbtn" title="Long: only stocks whose open equals their low that day. Short: open equals high. Same 0.2% step as the candle data">Open = low / high</button>
     <select id="hidist" aria-label="Distance from the high"><option value="2">within 2%</option><option value="5" selected>within 5%</option><option value="10">within 10%</option></select>
   </div>
   <div class="card table" id="momentum"></div>
@@ -776,7 +776,9 @@ let olOn = false; try { olOn = JSON.parse(localStorage.getItem(OLKEY)) === true;
 function openLow(sym, i){
   const m = stockMap.get(sym); if(!m || i < m.start || i >= m.start + m.len || !OHL) return false;
   const at = m.off + i - m.start, N = PX.length;
-  return !!PX[at] && OHL[at] === OHL[2 * N + at];
+  if(!PX[at]) return false;
+  const other = side === "short" ? OHL[N + at] : OHL[2 * N + at];   // short: open = high; long: open = low
+  return OHL[at] === other;
 }
 function paintOL(){ const b = $("olbtn"); b.classList.toggle("on", olOn); b.setAttribute("aria-pressed", olOn); }
 function setOL(v){
