@@ -371,6 +371,7 @@ body.shortside #univ{opacity:.4;pointer-events:none}
   <div class="hifilt" role="group" aria-label="Near a high">
     <button type="button" class="chipbtn" id="hi52" title="Close within the chosen distance of its highest close in the last 252 sessions">Near 52-week high</button>
     <button type="button" class="chipbtn" id="hiath" title="Close within the chosen distance of its highest close since mid-2005, where this page's prices start">Near all-time high</button>
+    <button type="button" class="chipbtn" id="olbtn" title="Only stocks whose open equals their low on the chosen day (same 0.2% step as the candle data)">Open = low</button>
     <select id="hidist" aria-label="Distance from the high"><option value="2">within 2%</option><option value="5" selected>within 5%</option><option value="10">within 10%</option></select>
   </div>
   <div class="card table" id="momentum"></div>
@@ -764,6 +765,24 @@ $("hi52").onclick = () => setHi({w52: !hiF.w52});
 $("hiath").onclick = () => setHi({ath: !hiF.ath});
 $("hidist").onchange = e => setHi({dist: +e.target.value});
 paintHi();
+// ---- open = low scanner: a stock qualifies on a day when its open equals its low (same 0.2% step as the candle data)
+const OLKEY = "papertrading.ol";
+let olOn = false; try { olOn = JSON.parse(localStorage.getItem(OLKEY)) === true; } catch(e) {}
+function openLow(sym, i){
+  const m = stockMap.get(sym); if(!m || i < m.start || i >= m.start + m.len || !OHL) return false;
+  const at = m.off + i - m.start, N = PX.length;
+  return !!PX[at] && OHL[at] === OHL[2 * N + at];
+}
+function paintOL(){ const b = $("olbtn"); b.classList.toggle("on", olOn); b.setAttribute("aria-pressed", olOn); }
+function setOL(v){
+  olOn = v; try { localStorage.setItem(OLKEY, JSON.stringify(olOn)); } catch(e) {}
+  paintOL();
+  const go = () => momentum(idxFor(cur));
+  if(v && !OHL) Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]).then(([a, b]) => { OHL = a; TVC = b; go(); });
+  else go();
+}
+$("olbtn").onclick = () => setOL(!olOn);
+paintOL();
 const GKEY = "m10replay.gainn";
 let gainN = 252; try { gainN = +localStorage.getItem(GKEY) || 252; } catch(e) {}
 if(![21,42,63,126,189,252].includes(gainN)) gainN = 252;
@@ -812,6 +831,7 @@ function momentum(i){
     if(univ !== "all") list = list.filter(r => inFno(r.s, dayD) === (univ === "fno"));
   }
   if(hiF.w52 || hiF.ath) list = list.filter(r => nearHigh(r.s, i));
+  if(olOn) list = list.filter(r => openLow(r.s, i));
   list = q ? list.filter(r => r.s.includes(q)) : list.slice(0, top);
   if(daySort) list = [...list].sort((x,y) => x.day === null ? 1 : y.day === null ? -1 : (y.day - x.day) * daySort);
   shown = list;
@@ -1337,7 +1357,7 @@ let saved = null; try { saved = localStorage.getItem(THEME); } catch(e) {}
 theme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 const hashDate = /\d{4}-\d\d-\d\d$/.exec(location.hash);
-const warm = () => idle(async () => { if(!OHL) [OHL, TVC] = await Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]); });
+const warm = () => idle(async () => { if(!OHL) [OHL, TVC] = await Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]); if(olOn) momentum(idxFor(cur)); });
 loadPrices().then(() => { startWorker(); warm(); }).then(() => show(hashDate ? hashDate[0] : last));
 </script>
 </body>
