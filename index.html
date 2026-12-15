@@ -323,6 +323,11 @@ body.shortside #univ{opacity:.4;pointer-events:none}
 <body>
 <header><div class="bar">
   <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg></span><span><small>Offline &middot; past data</small><b>M10 Replay</b></span></div>
+  <nav class="pages" aria-label="Pages" style="display:flex;gap:6px;align-items:center;margin-right:10px;font-size:13px">
+    <a href="./" aria-current="page" style="font-weight:600;text-decoration:none;padding:4px 8px;border-radius:6px;background:rgba(127,127,127,.18)">M10</a>
+    <a href="h52/" style="text-decoration:none;padding:4px 8px;border-radius:6px">H52</a>
+    <a href="paper_trading/momentum_replay.html" style="text-decoration:none;padding:4px 8px;border-radius:6px">Paper trading</a>
+  </nav>
   <div class="controls">
     <div class="seg" id="univ" role="group" aria-label="Stock list"><button data-u="all" title="All stocks">All</button><button data-u="fno" title="Stocks with futures and options on that day">F&amp;O</button><button data-u="non" title="Stocks without futures and options on that day">Non-F&amp;O</button></div>
     <div class="group">
