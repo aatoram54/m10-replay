@@ -1012,7 +1012,8 @@ function drawChart(fresh){
     g.globalAlpha = .10; g.fillStyle = good ? up : dn; g.fillRect(0, Math.min(yE, yC), plotW, Math.abs(yC - yE)); g.globalAlpha = 1;
     g.setLineDash([6,4]); g.lineWidth = 1.5; g.strokeStyle = accent; g.beginPath(); g.moveTo(0, Math.round(yE)+.5); g.lineTo(plotW, Math.round(yE)+.5); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
     tag(yE, money(entryPx), accent);
-    const txt = `${dirOf(mine) === -1 ? 'Short' : 'Long'} from ${money(entryPx)} \u00b7 ${sign(gain*100)}% \u00b7 ${rupees(mine.a*gain)}`;
+    const rFrac = mine.sl && mine.q ? Math.abs(1 - mine.sl * mine.q / mine.a) : 0, rMult = rFrac > 0 ? gain / rFrac : null;   // R = gain in units of the risk to the stop
+    const txt = `${dirOf(mine) === -1 ? 'Short' : 'Long'} from ${money(entryPx)} \u00b7 ${sign(gain*100)}% \u00b7 ${rupees(mine.a*gain)}${rMult !== null ? ` \u00b7 ${sign(rMult,2)}R` : ''}`;
     g.textAlign = "left"; const pw = g.measureText(txt).width + 18;
     g.fillStyle = good ? up : dn; g.fillRect(8, top + 6, pw, 22); g.fillStyle = "#fff"; g.fillText(txt, 17, top + 17.5);
   }
