@@ -404,7 +404,7 @@ body.shortside #univ{opacity:.4;pointer-events:none}
     <div class="cmain">
     <div class="mhead"><span class="msym" id="msym"></span><span class="mprice" id="mprice"></span><span class="chips" id="chips"></span>
       <span class="right"><button class="solo" id="mwatch" type="button"></button><button class="primary" id="mbuy" type="button">Buy</button><button class="solo" id="mclose" type="button" title="Close (Esc)">&times;</button></span></div>
-    <div class="mbar"><span id="legend"></span><span class="seg" id="range2"><button data-n="63">3M</button><button data-n="126">6M</button><button data-n="252">1Y</button><button data-n="504">2Y</button></span></div>
+    <div class="mbar"><span id="legend"></span><label class="autoexit" style="margin:0 8px;white-space:nowrap"><input type="checkbox" id="ema10x"> EMA 10</label><span class="seg" id="range2"><button data-n="63">3M</button><button data-n="126">6M</button><button data-n="252">1Y</button><button data-n="504">2Y</button></span></div>
     <div id="cwrap"><canvas id="candles" aria-label="Candlestick chart with 20 day EMA"></canvas></div>
     <div class="mfoot">
       <span class="group"><button type="button" id="sprev">&uarr; Previous stock</button><button type="button" id="snext">Next stock &darr;</button></span>
@@ -695,6 +695,8 @@ $("riskx").checked = RISK.on;
 $("riskx").onchange = e => { RISK.on = e.target.checked; try { localStorage.setItem(RKEY, JSON.stringify(RISK.on)); } catch(x) {} };
 $("stx").checked = stOn;
 $("stx").onchange = e => { stOn = e.target.checked; try { localStorage.setItem(STKEY, JSON.stringify(stOn)); } catch(x) {} show(cur); };
+$("ema10x").checked = ema10On;
+$("ema10x").onchange = e => { ema10On = e.target.checked; try { localStorage.setItem(E10KEY, JSON.stringify(ema10On)); } catch(x) {} drawChart(); };
 $("r1x").checked = r1On;
 $("r1x").onchange = e => { r1On = e.target.checked; try { localStorage.setItem(R1KEY, JSON.stringify(r1On)); } catch(x) {} show(cur); };
 $("trail40").checked = trailOn;
@@ -982,9 +984,11 @@ function candleSeries(sym, i){          // every candle up to day i (never later
     out.push({k, o, h: Math.max(hi,o,c), l: Math.min(lo,o,c), c, v: TVC[at] ? Math.exp(TVC[at]/8) : 0});
   }
   out.reverse();
-  let e = null; for(const b of out){ e = e === null ? b.c : e + (b.c - e) * 2/21; b.e = e; }
+  let e = null, e10 = null; for(const b of out){ e = e === null ? b.c : e + (b.c - e) * 2/21; b.e = e; e10 = e10 === null ? b.c : e10 + (b.c - e10) * 2/11; b.e10 = e10; }
   return out;
 }
+// ---- optional 10-day EMA on the stock chart, kept in this browser
+var E10KEY = "papertrading.ema10", ema10On = false; try { ema10On = JSON.parse(localStorage.getItem(E10KEY)) === true; } catch(e) {}
 const money = v => v.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 function drawChart(fresh){
   const st = chartState; if(!st.sym || !stockMap.has(st.sym)) return;
@@ -1048,6 +1052,7 @@ function drawChart(fresh){
     g.fillStyle = c; g.fillRect(x - bw/2, Y(Math.max(b.o,b.c)), bw, Math.max(1, Math.abs(Y(b.o)-Y(b.c))));
   });
   g.strokeStyle = ema; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); view.forEach((b,k) => k ? g.lineTo(X(k), Y(b.e)) : g.moveTo(X(k), Y(b.e))); g.stroke(); g.lineWidth = 1;
+  if(ema10On){ g.strokeStyle = "#38bdf8"; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); view.forEach((b,k) => k ? g.lineTo(X(k), Y(b.e10)) : g.moveTo(X(k), Y(b.e10))); g.stroke(); g.lineWidth = 1; }
   const accent = col("--accent");
   for(const t of trades.filter(t => t.s === st.sym)){       // your own buys and sells
     for(const [date, buy] of (dirOf(t) === -1 ? [[t.i, false], [exitOf(t), true]] : [[t.i, true], [exitOf(t), false]])){
