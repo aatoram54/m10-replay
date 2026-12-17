@@ -312,7 +312,7 @@ body.shortside #univ{opacity:.4;pointer-events:none}
   .sheet{box-sizing:border-box;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
   .mhead .right{position:fixed;left:0;right:0;bottom:0;z-index:2;margin:0;gap:8px;padding:9px 10px calc(9px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(10,14,25,.12)}
   .mhead .right button{height:48px;padding:0 12px;font-size:15px;font-weight:600}
-  .mhead .right #mwatch{flex:1}.mhead .right #mbuy{flex:1.5}.mhead .right #mclose{flex:0 0 56px;font-size:24px}
+  .mhead .right #mwatch{flex:1}.mhead .right #mbuy{flex:1.5}.mhead .right #mhalf{flex:1}.mhead .right #mclose{flex:0 0 56px;font-size:24px}
   .cmain{min-height:0;overflow:hidden}
   #cwrap{min-height:0;flex:1}
 }
@@ -411,7 +411,7 @@ body{padding-bottom:70px}
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="msym">
     <div class="cmain">
     <div class="mhead"><span class="msym" id="msym"></span><span class="mprice" id="mprice"></span><span class="chips" id="chips"></span>
-      <span class="right"><button class="solo" id="mwatch" type="button"></button><button class="primary" id="mbuy" type="button">Buy</button><button class="solo" id="mclose" type="button" title="Close (Esc)">&times;</button></span></div>
+      <span class="right"><button class="solo" id="mwatch" type="button"></button><button class="solo" id="mhalf" type="button" hidden>Exit half</button><button class="primary" id="mbuy" type="button">Buy</button><button class="solo" id="mclose" type="button" title="Close (Esc)">&times;</button></span></div>
     <div class="mbar"><span id="legend"></span><label class="autoexit" style="margin:0 8px;white-space:nowrap"><input type="checkbox" id="ema10x"> EMA 10</label><span class="seg" id="range2"><button data-n="63">3M</button><button data-n="126">6M</button><button data-n="252">1Y</button><button data-n="504">2Y</button></span></div>
     <div id="cwrap"><canvas id="candles" aria-label="Candlestick chart with 20 day EMA"></canvas></div>
     <div class="mfoot">
@@ -696,6 +696,16 @@ function exitTrade(id){
   const q = priceAt(t.s, i);
   if(q.stale) return $("pmsg").textContent = t.s + " has no price on this day, so it cannot be sold";
   t.o = days[i].d; save(); show(cur); snack([t]);
+}
+function exitHalf(id){              // books half at this close: the trade splits into an exited part and the part still held
+  flushShow();
+  const i = idxFor(cur), t = trades.find(v => v.id === id); if(!t) return;
+  if(priceAt(t.s, i).stale) return $("pmsg").textContent = t.s + " has no price on this day, so it cannot be sold";
+  const q = t.q ? Math.floor(t.q / 2) : 0; if(t.q && q < 1) return;
+  const a = t.q ? t.a * q / t.q : t.a / 2;
+  const part = Object.assign({}, t, {id: Date.now() + Math.random(), a, o: days[i].d}, t.q ? {q} : {});
+  t.a -= a; if(t.q) t.q -= q;
+  trades.push(part); save(); show(cur); snack([part]);
 }
 $("autox").checked = autoOn;
 $("autox").onchange = e => { autoOn = e.target.checked; try { localStorage.setItem(AKEY, autoOn ? "1" : "0"); } catch(x) {} show(cur); };
@@ -1039,6 +1049,9 @@ function drawChart(fresh){
   $("mbuy").textContent = mine ? (dirOf(mine) === -1 ? "Cover at this close" : "Exit at this close") : shortSide ? (canShort ? "Short at this close" : "Not in F&O, cannot short") : "Buy at this close";
   $("mbuy").disabled = !last_ || last_.k !== i || (!mine && shortSide && !canShort);
   $("mbuy").classList.toggle("sell", !!mine);
+  $("mhalf").hidden = !mine || !(mine.q === undefined || mine.q >= 2);
+  $("mhalf").textContent = mine && dirOf(mine) === -1 ? "Cover half" : "Exit half";
+  $("mhalf").disabled = $("mbuy").disabled;
   const r = rankDay(i).rows.find(r => r.s === st.sym);
   $("chips").innerHTML = r ? [["R²", r.r2 === null ? "-" : r.r2.toFixed(2)], ["Up−Dn", r.ud === null ? "-" : sign(r.ud,0)]].map(([a,b]) => `<span class="chip">${a} <b>${b}</b></span>`).join("")
     : '<span class="chip">Not ranked on this day</span>';
@@ -1149,6 +1162,7 @@ $("range2").onclick = e => { const b = e.target.closest("button"); if(b){ chartS
 $("mclose").onclick = closeChart;
 $("modal").onclick = e => { if(e.target === $("modal")) closeChart(); };
 $("mbuy").onclick = () => { flushShow(); const mine = openTrade(chartState.sym, idxFor(cur)); if(mine) exitTrade(mine.id); else buy(chartState.sym, side === "short" ? -1 : 1); drawChart(); };
+$("mhalf").onclick = () => { flushShow(); const mine = openTrade(chartState.sym, idxFor(cur)); if(mine) exitHalf(mine.id); drawChart(); };
 $("sprev").onclick = () => otherStock(-1);
 $("snext").onclick = () => otherStock(1);
 $("dprev").onclick = () => dayStep(-1);
