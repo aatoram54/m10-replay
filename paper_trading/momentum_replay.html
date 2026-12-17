@@ -372,6 +372,7 @@ body{padding-bottom:70px}
   <label class="autoexit"><input type="checkbox" id="autox"> Auto exit after 2 closes in a row below the stock's EMA20</label>
     <label class="autoexit"><input type="checkbox" id="riskx"> Risk size: 1% of ₹10 lakh per trade, stop = lower of day low and entry minus 20-day ATR%</label>
   <label class="autoexit"><input type="checkbox" id="r1x"> R1 exit: sell at the close when the loss is more than 1R (trades bought with risk size on)</label>
+  <label class="autoexit"><input type="checkbox" id="lvlx"> Level SL: a risk-sized trade exits the moment the day's range touches its stop, filled at the stop with 1% slippage (not at the close)</label>
   <label class="autoexit"><input type="checkbox" id="trail40"> EMA40 trail: exit on the first close below the stock's EMA40</label>
   <form class="add" id="pform">
     <button class="mini" type="button" id="psq">Square off all</button>
@@ -559,6 +560,10 @@ function growth(sym, a, i){       // adjusted growth from the close of day a to 
   return stockMap.get(sym).ev.reduce((g, [k, f]) => k > A.k && k <= B.k ? g * f : g, B.p / A.p);
 }
 
+function tradeGrowth(t, a, b){      // growth of one of your trades; a Level SL exit fills at the stop (plus slippage), not the close
+  const p = autoPick(t);
+  return p && p.g && b === byDate.get(p.d) ? p.g : growth(t.s, a, b);
+}
 // ---- discretionary trades, kept in this browser
 const KEY = "papertrading.trades";
 const dirOf = t => t.d === -1 ? -1 : 1;          // 1 = long, -1 = short; trades saved before short mode are long
@@ -573,21 +578,28 @@ let trailOn = false; try { trailOn = localStorage.getItem(TKEY) === "1"; } catch
 // ---- R1 exit: sell at the close once the loss from entry is more than 1R (R = entry to stop, set when a trade is bought with risk size on)
 const R1KEY = "papertrading.r1";
 let r1On = false; try { r1On = JSON.parse(localStorage.getItem(R1KEY)) === true; } catch(e) {}
+const LVLKEY = "papertrading.lvl", SLIP = 0.01;
+let lvlOn = false; try { lvlOn = JSON.parse(localStorage.getItem(LVLKEY)) === true; } catch(e) {}
 const r1Cache = new Map();
 function autoR1(t, dir){            // day index where the close first loses more than 1R, or null; closes after the opening day count
-  if(!r1On || !t.sl || !t.q || !stockMap.has(t.s)) return null;
+  if(!(r1On || lvlOn) || !t.sl || !t.q || !stockMap.has(t.s)) return null;
+  if(lvlOn && !OHL) return null;               // day ranges are still loading
   const a = byDate.get(t.i); if(a === undefined) return null;
   const p0 = priceAt(t.s, a).p; if(!p0) return null;
   const f = Math.abs(p0 - t.sl) / p0; if(!(f > 0)) return null;     // 1R as a share of the entry price
-  const key = t.s + "|" + a + "|" + dir + "|" + f; if(r1Cache.has(key)) return r1Cache.get(key);
-  const m = stockMap.get(t.s); let scale = 1, ep = 0, c0 = null, out = null;
+  const key = t.s + "|" + a + "|" + dir + "|" + f + "|" + (lvlOn ? 1 : 0); if(r1Cache.has(key)) return r1Cache.get(key);
+  const m = stockMap.get(t.s), N = PX.length; let scale = 1, ep = 0, c0 = null, out = null;
   for(let k = m.start; k < m.start + m.len; k++){
     while(ep < m.ev.length && m.ev[ep][0] <= k) scale *= m.ev[ep++][1];
     const p = PX[m.off + k - m.start]; if(!p) continue;
     const c = p * scale;
     if(k === a) c0 = c;
     if(k <= a || c0 === null) continue;
-    if(dir * (c / c0 - 1) < -f){ out = k; break; }
+    if(lvlOn){          // stop level in the entry day's price basis; touched when the day's low (high for a short) reaches it
+      const at = m.off + k - m.start, o = c * (1 + OHL[at] / 500), lv = c0 * (t.sl / p0);
+      if(dir === 1){ const lo = Math.min(c * (1 + OHL[2*N+at] / 500), o, c); if(lo <= lv){ out = {k, g: Math.min(o, lv) * (1 - SLIP) / c0}; break; } }
+      else { const hi = Math.max(c * (1 + OHL[N+at] / 500), o, c); if(hi >= lv){ out = {k, g: Math.max(o, lv) * (1 + SLIP) / c0}; break; } }
+    } else if(dir * (c / c0 - 1) < -f){ out = {k, g: null}; break; }
   }
   r1Cache.set(key, out); return out;
 }
@@ -609,12 +621,12 @@ function autoDay(sym, a, dir){       // index of that day for a trade opened on 
 }
 function autoWhy(t){ return autoPick(t) ? autoPick(t).why : null; }
 function autoPick(t){
-  if(!(autoOn || trailOn || r1On) || !stockMap.has(t.s) || !byDate.has(t.i)) return null;
+  if(!(autoOn || trailOn || r1On || lvlOn) || !stockMap.has(t.s) || !byDate.has(t.i)) return null;
   const dir = dirOf(t), a = byDate.get(t.i);
-  const r = autoDay(t.s, a, dir), k1 = autoR1(t, dir);
-  let k = r.k, why = r.why;
-  if(k1 !== null && (k === null || k1 < k)){ k = k1; why = "R1 stop"; }   // whichever of the rules fires first
-  return k !== null && (!t.o || days[k].d <= t.o) ? {d: days[k].d, why} : null;
+  const r = autoDay(t.s, a, dir), r1 = autoR1(t, dir), k1 = r1 ? r1.k : null;
+  let k = r.k, why = r.why, g = null;
+  if(k1 !== null && (k === null || k1 < k)){ k = k1; why = lvlOn ? "Level SL" : "R1 stop"; g = r1.g; }   // whichever of the rules fires first
+  return k !== null && (!t.o || days[k].d <= t.o) ? {d: days[k].d, why, g} : null;
 }
 function autoExit(t){                // date of the auto exit when it comes before any exit you made yourself
   const r = autoPick(t); return r ? r.d : null;
@@ -715,6 +727,10 @@ $("stx").checked = stOn;
 $("stx").onchange = e => { stOn = e.target.checked; try { localStorage.setItem(STKEY, JSON.stringify(stOn)); } catch(x) {} show(cur); };
 $("ema10x").checked = ema10On;
 $("ema10x").onchange = e => { ema10On = e.target.checked; try { localStorage.setItem(E10KEY, JSON.stringify(ema10On)); } catch(x) {} drawChart(); };
+$("lvlx").checked = lvlOn;
+$("lvlx").onchange = async e => { lvlOn = e.target.checked; try { localStorage.setItem(LVLKEY, JSON.stringify(lvlOn)); } catch(x) {}
+  if(lvlOn && !OHL) [OHL, TVC] = await Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]);
+  show(cur); };
 $("r1x").checked = r1On;
 $("r1x").onchange = e => { r1On = e.target.checked; try { localStorage.setItem(R1KEY, JSON.stringify(r1On)); } catch(x) {} show(cur); };
 $("trail40").checked = trailOn;
@@ -738,8 +754,8 @@ function discretionary(i){
   const today = days[i].d; sqLabel(i); lastDay = today;
   const rows = trades.filter(t => t.i <= today && stockMap.has(t.s)).map(t => {
     const out = exitOf(t), open = !out || out > today, a = byDate.get(t.i), b = open ? i : byDate.get(out);
-    const g = growth(t.s, a, b);
-    return {t, open, out, auto: !open && autoExit(t) === out, in: priceAt(t.s, a), now: priceAt(t.s, b), ret: (g-1)*100*dirOf(t), pl: t.a*(g-1)*dirOf(t)};
+    const g = tradeGrowth(t, a, b);
+    return {t, open, out, auto: !open && autoExit(t) === out, in: priceAt(t.s, a), now: (n => { const f = open ? 1 : g / growth(t.s, a, b); return f === 1 ? n : {...n, p: n.p * f}; })(priceAt(t.s, b)), ret: (g-1)*100*dirOf(t), pl: t.a*(g-1)*dirOf(t)};
   });
   const hidden = trades.filter(t => t.i > today).length;
   const open = rows.filter(r => r.open), closed = rows.filter(r => !r.open).sort((x,y) => x.out < y.out ? 1 : -1); lastClosed = closed;
@@ -754,7 +770,7 @@ function discretionary(i){
     tile("Total profit / loss", rupees(openPl + realised), openPl+realised>=0?'up':'dn') +
     tile("Winning exits", closed.length ? `${closed.filter(r => r.pl > 0).length} of ${closed.length}` : "-") + '</div>';
   const line = (r) => `<tr><td>${cicon(r.t.s)}<span class="name">${esc(r.t.s)}</span>${dirOf(r.t) === -1 ? '<span class="tag short">SHORT</span>' : ''}${r.open && r.now.stale?'*':''}</td><td>${nice(r.t.i)}</td><td class="close">${r.in.p.toFixed(2)}</td>` +
-    (r.open ? '' : `<td>${nice(r.out)}${r.auto ? `<small title="${autoWhy(r.t)}">auto · ${autoWhy(r.t) === "R1 stop" ? "R1" : autoWhy(r.t) === "EMA40 trail" ? "EMA40" : "EMA20"}</small>` : ''}</td>`) + `<td class="close">${r.now.p.toFixed(2)}</td><td>${pct(r.ret)}</td><td class="${r.pl>=0?'up':'dn'}">${rupees(r.pl)}</td>` +
+    (r.open ? '' : `<td>${nice(r.out)}${r.auto ? `<small title="${autoWhy(r.t)}">auto · ${autoWhy(r.t) === "R1 stop" ? "R1" : autoWhy(r.t) === "Level SL" ? "SL" : autoWhy(r.t) === "EMA40 trail" ? "EMA40" : "EMA20"}</small>` : ''}</td>`) + `<td class="close">${r.now.p.toFixed(2)}</td><td>${pct(r.ret)}</td><td class="${r.pl>=0?'up':'dn'}">${rupees(r.pl)}</td>` +
     `<td>${r.open ? `<button class="mini" data-exit="${r.t.id}">${dirOf(r.t) === -1 ? 'Cover' : 'Exit'}</button> ` : ''}<button class="mini" data-del="${r.t.id}" title="Remove this trade (for mistakes)">&times;</button></td></tr>`;
   if(open.length) html += foldBar("dopen", "Open trades", open.length) + '<div class="card table dtable' + (folds.dopen ? ' folded' : '') + '"><table><thead><tr><th>Holding</th><th>Bought</th><th class="close">Buy price</th><th class="close">Price now</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dopen">' + open.map(line).join("") + '</tbody></table></div>';
   if(closed.length) html += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + foldBar("dclosed", "Exited trades", closed.length).replace('class="fold', 'style="width:auto" class="fold') + '<button class="mini" data-dlclosed="1" title="Download the exited trades listed here as a CSV file">Download CSV</button></div>' + '<div class="card table dtable' + (folds.dclosed ? ' folded' : '') + '"><table><thead><tr><th>Exited</th><th>Bought</th><th class="close">Buy price</th><th>Sold</th><th class="close">Sell price</th><th>Return %</th><th>P&amp;L</th><th></th></tr></thead><tbody id="dclosed">' + closed.map(line).join("") + '</tbody></table></div>';
@@ -1304,7 +1320,7 @@ setInterval(() => helper("/status").catch(() => {}), 300000);       // keeps the
 // ---- snack bar: says which of your trades have just been sold
 let snackTimer = null;
 function snack(sold){
-  const line = t => { const out = exitOf(t), g = (growth(t.s, byDate.get(t.i), byDate.get(out)) - 1) * dirOf(t);
+  const line = t => { const out = exitOf(t), g = (tradeGrowth(t, byDate.get(t.i), byDate.get(out)) - 1) * dirOf(t);
     return `<div><b>${esc(t.s)}</b> ${dirOf(t) === -1 ? 'covered' : 'sold'} ${nice(out)} <b class="${g>=0?'up':'dn'}">${sign(g*100)}% · ${rupees(t.a*g)}</b>${autoExit(t) === out ? `<small>${autoWhy(t)}</small>` : ''}</div>`; };
   snackHtml(sold.slice(0, 3).map(line).join("") + (sold.length > 3 ? `<div>and ${sold.length - 3} more</div>` : ""));
 }
@@ -1529,7 +1545,7 @@ let saved = null; try { saved = localStorage.getItem(THEME); } catch(e) {}
 theme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 const hashDate = /\d{4}-\d\d-\d\d$/.exec(location.hash);
-const warm = () => idle(async () => { if(!OHL) [OHL, TVC] = await Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]); if(olOn) momentum(idxFor(cur)); });
+const warm = () => idle(async () => { if(!OHL) [OHL, TVC] = await Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]); if(olOn) momentum(idxFor(cur)); if(lvlOn) show(cur); });
 loadPrices().then(() => { startWorker(); warm(); }).then(() => show(hashDate ? hashDate[0] : last));
 </script>
 </body>
