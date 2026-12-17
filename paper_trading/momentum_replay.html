@@ -146,7 +146,7 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover,th.sortable.on{col
 .sheet{flex-direction:row;width:min(1360px,100%)}
 .cmain{flex:1;min-width:0;display:flex;flex-direction:column}
 .watch{width:232px;flex:none;display:flex;flex-direction:column;border-left:1px solid var(--line);min-height:0}
-.whead{display:flex;justify-content:space-between;align-items:center;padding:16px 14px 10px}
+.whead{display:flex;justify-content:space-between;align-items:center;padding:16px 14px 10px}#wclear{margin-left:auto;background:none;border:0;color:var(--mut);cursor:pointer;padding:2px 8px;font-size:15px;line-height:1}#wclear:hover{color:var(--dn)}#wclear.armed{background:#c2362f;color:#fff;border-radius:6px;font-size:12px}
 #wform{padding:0 10px 8px}#wsym{width:100%;border:1px solid var(--line);border-radius:99px;padding:7px 12px;text-transform:uppercase}
 #wlist{flex:1;overflow:auto;border-top:1px solid var(--line)}
 .wrow{display:flex;align-items:center;border-bottom:1px solid var(--line);position:relative}
@@ -421,7 +421,7 @@ body{padding-bottom:70px}
     </div>
     </div>
     <aside class="watch" aria-label="Watchlist">
-      <div class="whead"><b>Watchlist</b><span class="mut" id="wcount"></span></div>
+      <div class="whead"><b>Watchlist</b><span class="mut" id="wcount"></span><button type="button" id="wclear" title="Clear the whole watchlist" aria-label="Clear the whole watchlist" hidden>&#128465;</button></div>
       <form id="wform"><input id="wsym" list="symlist" placeholder="+ Add symbol" aria-label="Add symbol to watchlist" autocomplete="off"></form>
       <div id="wlist"></div>
     </aside>
@@ -1230,7 +1230,7 @@ function renderWatch(){
   $("mwatch").textContent = on ? "★ Watching" : "☆ Watch"; $("mwatch").classList.toggle("on", on);
   $("wopen").textContent = watch.length ? `★ Watchlist ${watch.length}` : "★ Watchlist";
   if(sig === wsig) return; wsig = sig;
-  $("wcount").textContent = watch.length || "";
+  $("wcount").textContent = watch.length || ""; $("wclear").hidden = !watch.length;
   $("wlist").innerHTML = watch.length ? watch.map(s => {
     const q = stockMap.has(s) ? priceAt(s, i) : null;
     const chg = q && !q.stale && priceAt(s, i-1) ? (growth(s, i-1, i) - 1) * 100 : null;
@@ -1244,6 +1244,14 @@ function toggleWatch(sym){
   saveWatch(); drawChart();
 }
 $("mwatch").onclick = () => toggleWatch(chartState.sym);
+let wclearTimer = null;
+function wclearDisarm(){ clearTimeout(wclearTimer); wclearTimer = null; $("wclear").classList.remove("armed"); $("wclear").innerHTML = "&#128465;"; }
+$("wclear").onclick = () => {          // tap twice: first arms, second clears every stock
+  if(!wclearTimer){ $("wclear").classList.add("armed"); $("wclear").textContent = `Clear ${watch.length}?`; wclearTimer = setTimeout(wclearDisarm, 3500); return; }
+  wclearDisarm(); watch = [];
+  if(chartState.fromWatch) chartState.list = [chartState.sym];
+  saveWatch(); drawChart();
+};
 $("wlist").onclick = e => {
   const x = e.target.closest("[data-unwatch]"); if(x) return toggleWatch(x.dataset.unwatch);
   const b = e.target.closest("[data-watch]"); if(!b) return;
