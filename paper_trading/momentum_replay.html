@@ -341,7 +341,7 @@ body{padding-bottom:70px}
       <button id="pm" title="Back one month">&laquo;</button>
       <button id="nm" title="Forward one month">&raquo;</button>
     </div>
-    <button id="sigb" class="solo">Next signal</button>
+    <button id="psigb" class="solo">Previous signal</button><button id="sigb" class="solo">Next signal</button>
     <button id="play" class="solo">Play</button>
     <button id="update" class="solo">&#10227; Update data</button>
     <button id="wopen" class="solo" title="Open your watchlist">&#9733; Watchlist</button>
@@ -384,7 +384,7 @@ body{padding-bottom:70px}
     <button class="solo" id="dl" type="button">Download .txt</button></div></div>
   <div class="mut" id="msub"></div>
   <div class="filters"><input id="filter" placeholder="Filter by symbol" aria-label="Filter by symbol" autocomplete="off">
-    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button></div><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select></div>
+    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button></div><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select></div>
   <div class="hifilt" role="group" aria-label="Near a high">
     <button type="button" class="chipbtn" id="hi52" title="Close within the chosen distance of its highest close in the last 252 sessions">Near 52-week high</button>
     <button type="button" class="chipbtn" id="hiath" title="Close within the chosen distance of its highest close since mid-2005, where this page's prices start">Near all-time high</button>
@@ -905,6 +905,31 @@ function gainMap(i, n){            // symbol -> return % over the last n session
   gainCache.set(key, out); return out;
 }
 const gainLabel = n => n < 63 ? (n/21) + " month" + (n > 21 ? "s" : "") : (n/21) + " months";
+const UDKEY = "m10replay.udn";
+let udN = 63; try { udN = +localStorage.getItem(UDKEY) || 63; } catch(e) {}
+if(![21,42,63,126,189,252].includes(udN)) udN = 63;
+$("udn").value = String(udN);
+const udCache = new Map();
+function udMap(i, n){             // symbol -> {ud: (up days - down days) as % of days, ret: % return}, over the last n sessions, adjusted for splits and bonuses
+  const key = i + "|" + n; if(udCache.has(key)) return udCache.get(key);
+  const out = new Map();
+  for(const m of stockMap.values()){
+    const o = i - m.start; if(o < 0 || o >= m.len || !VOL[m.off+o]) continue;
+    const q = i - n; if(q < m.start) continue;
+    const adjAt = k => { const p = PX[m.off + k - m.start]; if(!p) return NaN; let sc = 1; for(const [kE, f] of m.ev) if(kE > k && kE <= i) sc /= f; return p * sc; };
+    let prev = NaN, up = 0, dn = 0, pairs = 0;
+    for(let k = q; k <= i; k++){
+      const a = adjAt(k);
+      if(isFinite(prev) && isFinite(a)){ pairs++; const d = a / prev - 1; if(d > 1e-9) up++; else if(d < -1e-9) dn++; }
+      prev = a;
+    }
+    const p0 = adjAt(q), p1 = adjAt(i);
+    if(!isFinite(p0) || !isFinite(p1) || pairs < 0.9 * n) continue;
+    out.set(m.sym, {ud: (up - dn) / pairs * 100, ret: (p1 / p0 - 1) * 100});
+  }
+  if(udCache.size > 80) udCache.delete(udCache.keys().next().value);
+  udCache.set(key, out); return out;
+}
 let sortKey = "score", shown = [], daySort = 0;      // 0 off, 1 gainers first, -1 losers first
 const crore = v => v === null ? "-" : "₹" + Math.round(v).toLocaleString("en-IN") + " Cr";
 function momentum(i){
@@ -920,7 +945,8 @@ function momentum(i){
   const gorder = j => { const G = gainMap(j, gainN); let l = rankDay(j).rows.filter(r => G.has(r.s)); if(isShort) l = l.filter(r => inFno(r.s, days[j].d)); return l.sort((x,y) => (G.get(y.s) - G.get(x.s)) * (isShort ? -1 : 1)); };
   let list = rows;
   if(gainMode){ const ord = gorder(i); gmap = gainMap(i, gainN); grank = new Map(ord.map((r,k) => [r.s, k+1])); gBefore = new Set(i ? gorder(i-1).slice(0,10).map(r => r.s) : []); gLeft = rows.length + short - rows.filter(r => gmap.has(r.s)).length; list = ord; }
-  if(sortKey === "r2" || sortKey === "ud") list = list.filter(r => (isShort ? r.r[1] < 0 : r.r[1] > 0) && r[sortKey] !== null);
+  if(sortKey === "r2") list = list.filter(r => (isShort ? r.r[1] < 0 : r.r[1] > 0) && r[sortKey] !== null);
+  if(sortKey === "ud"){ const U = udMap(i, udN); list = list.filter(r => U.has(r.s)).map(r => ({...r, ud: U.get(r.s).ud, udRet: U.get(r.s).ret})).filter(r => isShort ? r.udRet < 0 : r.udRet > 0); }
   if(gainMode){
     if(!isShort && univ !== "all") list = list.filter(r => inFno(r.s, dayD) === (univ === "fno"));
   } else if(isShort){
@@ -952,10 +978,11 @@ function momentum(i){
   $("mnote").textContent = {score: "Score = average of the 1, 3 and 6 month percentile ranks. The grey number under each return is its percentile.",
     r2: "R² of a straight line through log price over 3 months; 1.00 is perfectly straight. " + (isShort ? "Only falling lines with a 3 month return below zero." : "Only rising lines with a 3 month return above zero."),
     gain: "Pure gainers: the return over the last " + gainLabel(gainN) + " (" + gainN + " sessions), adjusted for splits and bonuses, " + (isShort ? "lowest first among F&O stocks. " : "highest first. "),
-    ud: "(Up days − down days) as % of days over 3 months. " + (isShort ? "Only stocks with a 3 month return below zero, most negative first." : "Only stocks with a 3 month return above zero.")}[sortKey] + (isShort ? " # = weakness rank among F&O stocks (1 = weakest). Shorts are limited to stocks in F&O on that day." : sortKey === "gain" ? " # = rank by this return." : " # = momentum rank.");
+    ud: "(Up days − down days) as % of days over " + gainLabel(udN) + ". " + (isShort ? "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return below zero, most negative first." : "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return above zero.")}[sortKey] + (isShort ? " # = weakness rank among F&O stocks (1 = weakest). Shorts are limited to stocks in F&O on that day." : sortKey === "gain" ? " # = rank by this return." : " # = momentum rank.");
 }
-$("seg").onclick = e => { const b = e.target.closest("button"); if(b){ sortKey = b.dataset.sort; $("gainn").hidden = sortKey !== "gain"; momentum(idxFor(cur)); } };
+$("seg").onclick = e => { const b = e.target.closest("button"); if(b){ sortKey = b.dataset.sort; $("gainn").hidden = sortKey !== "gain"; $("udn").hidden = sortKey !== "ud"; momentum(idxFor(cur)); } };
 $("gainn").onchange = e => { gainN = +e.target.value; try { localStorage.setItem(GKEY, String(gainN)); } catch(x) {} momentum(idxFor(cur)); };
+$("udn").onchange = e => { udN = +e.target.value; try { localStorage.setItem(UDKEY, String(udN)); } catch(x) {} momentum(idxFor(cur)); };
 $("side").onclick = e => { const b = e.target.closest("button"); if(!b) return; side = b.dataset.side; try { localStorage.setItem(SKEY, side); } catch(x) {} paintSide(); show(cur); };
 paintSide();
 $("momentum").addEventListener("click", e => {
@@ -1448,6 +1475,7 @@ $("next").onclick = () => step(1);
 $("pm").onclick = () => month(-1);
 $("nm").onclick = () => month(1);
 $("sigb").onclick = () => { const x = days.slice(idxFor(cur)+1).find(v => v.up || v.dn); if(x) show(x.d); };
+$("psigb").onclick = () => { const cI = idxFor(cur); for(let k = cI - 1; k >= 0; k--){ if(days[k].up || days[k].dn){ show(days[k].d); break; } } };
 $("play").onclick = () => { if(timer) return stop(); $("play").textContent = "Pause"; timer = setInterval(() => { if(cur >= last) stop(); else step(1); }, 700); };
 document.addEventListener("keydown", e => {
   if($("confirm").open || $("info").open || !$("calwrap").hidden) return;
