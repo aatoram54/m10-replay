@@ -1134,8 +1134,14 @@ function drawChart(fresh){
     for(const [date, buy] of (dirOf(t) === -1 ? [[t.i, false], [exitOf(t), true]] : [[t.i, true], [exitOf(t), false]])){
       if(!date || date > days[i].d) continue;
       const k = view.findIndex(b => b.k === byDate.get(date)); if(k < 0) continue;
-      const x = X(k), y = buy ? Y(view[k].l) + 8 : Y(view[k].h) - 8, s = buy ? 1 : -1;
+      const ap = date === exitOf(t) && date !== t.i ? autoPick(t) : null, ent = ap && ap.g ? all.find(b => b.k === byDate.get(t.i)) : null;
+      const fill = ent ? ent.c * ap.g : null;                  // Level SL exit: the marker sits at the fill price, not at the day's high or low
+      const x = X(k), y = fill !== null ? Y(fill) : buy ? Y(view[k].l) + 8 : Y(view[k].h) - 8, s = buy ? 1 : -1;
       g.fillStyle = buy ? accent : dn; g.beginPath(); g.moveTo(x, y); g.lineTo(x-6, y+9*s); g.lineTo(x+6, y+9*s); g.fill();
+      if(fill !== null){
+        g.strokeStyle = buy ? accent : dn; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 9, Math.round(y) + .5); g.lineTo(x + 9, Math.round(y) + .5); g.stroke(); g.lineWidth = 1;
+        const label = "SL " + money(fill); g.textAlign = "right"; g.fillStyle = buy ? accent : dn; g.fillText(label, x - 12, y + (s === -1 ? -10 : 10)); g.textAlign = "left";
+      }
     }
   }
   const tag = (y, text, bg) => { g.fillStyle = bg; g.fillRect(plotW+2, y-9, axis-4, 18); g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText(text, plotW+8, y+.5); };
