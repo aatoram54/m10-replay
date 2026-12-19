@@ -225,7 +225,7 @@ input.datebox{cursor:pointer;caret-color:transparent}
 #side{padding:2px;gap:1px}#side button{padding:5px 11px;font-size:12.5px}#side button.active[data-side="short"]{color:var(--dn)}
 .tag.short{background:var(--dn-soft);color:var(--dn)}
 body.shortside #univ{opacity:.4;pointer-events:none}
-.hifilt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.chipbtn{border:1px solid var(--line);background:var(--surface);color:var(--mut);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600}.chipbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}#hidist{padding:7px 10px;font-size:13px;border-radius:10px}
+#pmflt:not([hidden]){display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}.hifilt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.chipbtn{border:1px solid var(--line);background:var(--surface);color:var(--mut);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600}.chipbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}#hidist{padding:7px 10px;font-size:13px;border-radius:10px}
 /* ---- phones ---- */
 #candles{touch-action:none}
 @media (max-width:640px){
@@ -385,7 +385,7 @@ body{padding-bottom:70px}
     <button class="solo" id="dl" type="button">Download .txt</button></div></div>
   <div class="mut" id="msub"></div>
   <div class="filters"><input id="filter" placeholder="Filter by symbol" aria-label="Filter by symbol" autocomplete="off">
-    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button><button data-sort="pm" title="Persistent momentum scan: days each stock has stayed above its 10, 21, 50, 100 and 200 day EMA">Persistent</button></div><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><select id="r2n" aria-label="R²: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><button id="r2dir" class="solo" type="button" hidden></button></div>
+    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button><button data-sort="pm" title="Persistent momentum scan: days each stock has stayed above its 10, 21, 50, 100 and 200 day EMA">Persistent</button></div><select id="pmsort" aria-label="Persistent scan: sort by" hidden><option value="run">Longest run above EMA</option><option value="adr">ADR % (20 days)</option></select><span id="pmflt" role="group" aria-label="Persistent scan: only stocks above" hidden><button type="button" class="chipbtn" data-pm="0" title="Only stocks whose close is above their 10 day EMA">Above 10</button><button type="button" class="chipbtn" data-pm="1" title="Only stocks whose close is above their 21 day EMA">Above 21</button><button type="button" class="chipbtn" data-pm="2" title="Only stocks whose close is above their 50 day EMA">Above 50</button><button type="button" class="chipbtn" data-pm="3" title="Only stocks whose close is above their 100 day EMA">Above 100</button><button type="button" class="chipbtn" data-pm="4" title="Only stocks whose close is above their 200 day EMA">Above 200</button></span><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><select id="r2n" aria-label="R²: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><button id="r2dir" class="solo" type="button" hidden></button></div>
   <div class="hifilt" role="group" aria-label="Near a high">
     <button type="button" class="chipbtn" id="hi52" title="Close within the chosen distance of its highest close in the last 252 sessions">Near 52-week high</button>
     <button type="button" class="chipbtn" id="hiath" title="Close within the chosen distance of its highest close since mid-2005, where this page's prices start">Near all-time high</button>
@@ -915,6 +915,14 @@ if(![21,42,63,126,189,252].includes(gainN)) gainN = 252;
 $("gainn").value = String(gainN);
 // ---- persistent momentum scan (from the AmiBroker scan): close 20 to 30000, 20-day turnover of at least 5 crore; for each of the 10, 21, 50, 100 and 200 day EMA, the sessions since the close was last below it
 const PM_N = [10, 21, 50, 100, 200];
+const PMKEY = "m10replay.pmsort";
+let pmSort = "run"; try { pmSort = localStorage.getItem(PMKEY) === "adr" ? "adr" : "run"; } catch(e) {}
+$("pmsort").value = pmSort;
+const PMFKEY = "m10replay.pmflt";
+let pmF = [0, 0, 0, 0, 0]; try { const a = JSON.parse(localStorage.getItem(PMFKEY)); if(Array.isArray(a) && a.length === 5) pmF = a.map(x => x ? 1 : 0); } catch(e) {}
+function paintPmF(){ document.querySelectorAll("#pmflt button").forEach(b => { b.classList.toggle("on", !!pmF[+b.dataset.pm]); b.setAttribute("aria-pressed", !!pmF[+b.dataset.pm]); }); }
+$("pmflt").onclick = e => { const b = e.target.closest("button"); if(!b) return; pmF[+b.dataset.pm] ^= 1; try { localStorage.setItem(PMFKEY, JSON.stringify(pmF)); } catch(x) {} paintPmF(); momentum(idxFor(cur)); };
+paintPmF();
 const pmCache = new Map(); let pmLoading = false;
 function pmMap(i){                  // symbol -> {c: [sessions above each EMA], dto: crore}; null while the traded-value data is still loading
   if(!TVC){ if(!pmLoading){ pmLoading = true; Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]).then(([a, b]) => { OHL = a; TVC = b; pmLoading = false; momentum(idxFor(cur)); }); } return null; }
@@ -923,13 +931,14 @@ function pmMap(i){                  // symbol -> {c: [sessions above each EMA], 
   for(const m of stockMap.values()){
     const o = i - m.start; if(o < 0 || o >= m.len || !VOL[m.off+o]) continue;
     const close = PX[m.off+o] / 100; if(!(close >= 20 && close <= 30000)) continue;
-    const s0 = Math.max(m.start, i - 1500), a = []; let last = NaN, ps = 0, sh = 0, n20 = 0;
+    const s0 = Math.max(m.start, i - 1500), a = []; let last = NaN, ps = 0, sh = 0, n20 = 0, adr = 0;
     for(let k = s0; k <= i; k++){
       const kk = m.off + k - m.start, p = PX[kk]; let v = NaN, sc = 1;
       if(p){ for(const [kE, f] of m.ev) if(kE > k && kE <= i) sc /= f; v = p / 100 * sc; }
       if(isFinite(v)) last = v;
       a.push(last);
-      if(k > i - 20 && p && TVC[kk]){ ps += v; sh += Math.exp(TVC[kk] / 8) / (p / 100) / sc; n20++; }   // adjusted price and share count
+      if(k > i - 20 && p && TVC[kk]){ ps += v; sh += Math.exp(TVC[kk] / 8) / (p / 100) / sc; n20++;   // adjusted price and share count
+        const N = PX.length, cl = p / 100, op = cl * (1 + OHL[kk] / 500), hi = Math.max(cl * (1 + OHL[N+kk] / 500), op, cl), lo = Math.min(cl * (1 + OHL[2*N+kk] / 500), op, cl); adr += hi / lo - 1; }
     }
     if(n20 < 15 || !isFinite(a[0])) continue;
     const dto = (ps / n20) * (sh / n20) / 1e7; if(!(dto >= 5)) continue;
@@ -938,7 +947,7 @@ function pmMap(i){                  // symbol -> {c: [sessions above each EMA], 
       for(let k = 1; k <= T; k++){ e += al * (a[k] - e); if(a[k] < e) lastBelow = k; }
       return T - lastBelow;
     });
-    out.set(m.sym, {c, dto});
+    out.set(m.sym, {c, dto, adr: adr / n20 * 100});
   }
   if(pmCache.size > 40) pmCache.delete(pmCache.keys().next().value);
   pmCache.set(i, out); return out;
@@ -1009,7 +1018,7 @@ function momentum(i){
   if(gainMode){ const ord = gorder(i); gmap = gainMap(i, gainN); grank = new Map(ord.map((r,k) => [r.s, k+1])); gBefore = new Set(i ? gorder(i-1).slice(0,10).map(r => r.s) : []); gLeft = rows.length + short - rows.filter(r => gmap.has(r.s)).length; list = ord; }
   if(sortKey === "r2"){ const U = udMap(i, r2N), want = isShort ? -1 : 1;       // rising lines for longs, falling lines for shorts
     list = list.filter(r => { const v = U.get(r.s); return v && v.r2 !== null && v.slope === want && v.ret * want > 0; }).map(r => ({...r, r2: U.get(r.s).r2})); }
-  if(pmOn){ const P = pmMap(i) || new Map(); list = isShort ? [] : list.filter(r => P.has(r.s)).map(r => ({...r, pm: P.get(r.s)})).sort((x,y) => { for(let q = 4; q >= 0; q--) if(y.pm.c[q] !== x.pm.c[q]) return y.pm.c[q] - x.pm.c[q]; return y.pm.dto - x.pm.dto; }); }
+  if(pmOn){ const P = pmMap(i) || new Map(); list = isShort ? [] : list.filter(r => P.has(r.s) && PM_N.every((n, q) => !pmF[q] || P.get(r.s).c[q] > 0)).map(r => ({...r, pm: P.get(r.s)})).sort((x,y) => { if(pmSort === "adr") return y.pm.adr - x.pm.adr; for(let q = 4; q >= 0; q--) if(y.pm.c[q] !== x.pm.c[q]) return y.pm.c[q] - x.pm.c[q]; return y.pm.dto - x.pm.dto; }); }
   if(sortKey === "ud"){ const U = udMap(i, udN); list = list.filter(r => U.has(r.s)).map(r => ({...r, ud: U.get(r.s).ud, udRet: U.get(r.s).ret})).filter(r => isShort ? r.udRet < 0 : r.udRet > 0); }
   if(gainMode){
     if(!isShort && univ !== "all") list = list.filter(r => inFno(r.s, dayD) === (univ === "fno"));
@@ -1031,24 +1040,25 @@ function momentum(i){
   shown = list;
   $("mcount").textContent = rows.length;
   $("msub").innerHTML = `Ranked on the close of <b>${nice(days[i].d, {weekday:"short",day:"numeric",month:"short",year:"numeric"})}</b> · ${isShort ? "weakest 10 F&O stocks highlighted" : pmOn ? "all stocks passing the scan" : "top 10 highlighted"}${(hiF.w52 || hiF.ath) ? ` · only stocks within ${hiF.dist}% of their ${[hiF.w52 && "52-week high", hiF.ath && "all-time high"].filter(Boolean).join(" and ")}` : ""}` +
-    (pmOn ? (isShort ? " · the persistent scan is long only" : TVC ? " · persistent momentum: close 20 to 30000, 20-day turnover 5 crore or more, longest run above the 200 day EMA first" : " · loading the traded-value data…") : gainMode ? ` · pure gainers over ${gainLabel(gainN)}, ${isShort ? "weakest" : "strongest"} first` + (gLeft ? ` · ${gLeft} left out (not enough price history)` : "") : (short ? ` · ${short} left out (under 6 months of prices)` : ""));
+    (pmOn ? (isShort ? " · the persistent scan is long only" : TVC ? " · persistent momentum: close 20 to 30000, 20-day turnover 5 crore or more, " + (pmSort === "adr" ? "highest ADR % first" : "longest run above the 200 day EMA first") + (pmF.some(x => x) ? " · only closes above the " + PM_N.filter((n, q) => pmF[q]).join(", ") + " day EMA" : "") : " · loading the traded-value data…") : gainMode ? ` · pure gainers over ${gainLabel(gainN)}, ${isShort ? "weakest" : "strongest"} first` + (gLeft ? ` · ${gLeft} left out (not enough price history)` : "") : (short ? ` · ${short} left out (under 6 months of prices)` : ""));
   const size = v => sortKey === "vol" ? crore(v.vol/1e7) : crore(v.mcap);
   const ret = (r,c) => `<td class="${c<2?'wide':''}"><b class="${r.r[c]>=0?'up':'dn'}">${sign(r.r[c])}%</b><small>${r.p[c].toFixed(2)}</small></td>`;
   paint($("momentum"), !list.length ? '<div class="empty">No stock matches.</div>' :
-    `<table><thead><tr><th>#</th><th>Stock</th><th>Price</th><th class="sortable${daySort?' on':''}" data-daysort title="Sort this list by the day's gain or loss">Day % ${daySort===1?'↓':daySort===-1?'↑':'↕'}</th>${gainMode ? `<th>${gainLabel(gainN)}</th>` : ""}${pmOn ? '<th title="Sessions since the close was last below the EMA. Green: above it today; red: below it today">Sessions above EMA 10 · 21 · 50 · 100 · 200</th><th title="Average close times average shares of the last 20 sessions, in crore">Turnover (cr)</th>' : ""}<th class="wide">${sortKey==="vol"?"Traded value":"Market cap"}</th><th class="wide">1 month</th><th class="wide">3 month</th><th>6 month</th><th>R&sup2;</th><th>Up&minus;Dn</th><th>Score</th><th></th></tr></thead><tbody>` +
+    `<table><thead><tr><th>#</th><th>Stock</th><th>Price</th><th class="sortable${daySort?' on':''}" data-daysort title="Sort this list by the day's gain or loss">Day % ${daySort===1?'↓':daySort===-1?'↑':'↕'}</th>${gainMode ? `<th>${gainLabel(gainN)}</th>` : ""}${pmOn ? '<th title="Sessions since the close was last below the EMA. Green: above it today; red: below it today">Sessions above EMA 10 · 21 · 50 · 100 · 200</th><th title="Average daily range, (high / low - 1), over the last 20 sessions">ADR %</th><th title="Average close times average shares of the last 20 sessions, in crore">Turnover (cr)</th>' : ""}<th class="wide">${sortKey==="vol"?"Traded value":"Market cap"}</th><th class="wide">1 month</th><th class="wide">3 month</th><th>6 month</th><th>R&sup2;</th><th>Up&minus;Dn</th><th>Score</th><th></th></tr></thead><tbody>` +
     list.map(r => { const held = isOpen(r.s, i), rk = pmOn ? prk.get(r.s) : gainMode ? grank.get(r.s) : isShort ? frank.get(r.s) : r.rank;
       return `<tr class="${rk<=10 && !pmOn?'top':''}"><td><span class="rank">${rk}</span></td><td>${cicon(r.s)}<span class="name">${esc(r.s)}</span>${!pmOn && rk<=10 && i && !(gainMode ? gBefore : before).has(r.s)?'<span class="tag">NEW</span>':''}</td>` +
-      `<td>${r.close.toFixed(2)}</td><td><b class="${r.day>=0?'up':'dn'}">${r.day===null?'-':sign(r.day,2)+'%'}</b></td>${gainMode ? `<td><b class="${gmap.get(r.s)>=0?'up':'dn'}">${sign(gmap.get(r.s))}%</b></td>` : ""}${pmOn ? `<td>${r.pm.c.map(v => `<b class="${v>0?'up':'dn'}" style="margin-right:.7em">${v}</b>`).join("")}</td><td>${r.pm.dto.toFixed(1)}</td>` : ""}<td class="wide">${size(r)}</td>${ret(r,0)}${ret(r,1)}${ret(r,2)}` +
+      `<td>${r.close.toFixed(2)}</td><td><b class="${r.day>=0?'up':'dn'}">${r.day===null?'-':sign(r.day,2)+'%'}</b></td>${gainMode ? `<td><b class="${gmap.get(r.s)>=0?'up':'dn'}">${sign(gmap.get(r.s))}%</b></td>` : ""}${pmOn ? `<td>${r.pm.c.map(v => `<b class="${v>0?'up':'dn'}" style="margin-right:.7em">${v}</b>`).join("")}</td><td>${r.pm.adr.toFixed(1)}%</td><td>${r.pm.dto.toFixed(1)}</td>` : ""}<td class="wide">${size(r)}</td>${ret(r,0)}${ret(r,1)}${ret(r,2)}` +
       `<td>${r.r2===null?'-':r.r2.toFixed(2)}</td><td>${r.ud===null?'-':sign(r.ud,0)}</td><td><b>${r.score.toFixed(2)}</b></td>` +
       `<td><button class="mini" ${isShort ? 'data-short' : 'data-buy'}="${esc(r.s)}" ${held?'disabled':''}>${held?'Held':isShort?'Short':'Buy'}</button></td></tr>`; }).join("") + '</tbody></table>');
   $("mnote").textContent = {score: "Score = average of the 1, 3 and 6 month percentile ranks. The grey number under each return is its percentile.",
     r2: "R² of a straight line through log price over " + gainLabel(r2N) + "; 1.00 is perfectly straight. " + (isShort ? "Only falling lines with a " : "Only rising lines with a ") + gainLabel(r2N).replace("months", "month") + (isShort ? " return below zero." : " return above zero.") + (r2Asc ? " Lowest R² first." : " Highest R² first."),
-    pm: "Persistent momentum scan (long only). Stocks with a close between 20 and 30000 and a 20-day turnover (average close times average shares) of at least 5 crore. Each number is the sessions since the close was last below that EMA, so 0 means it is below it today. Prices are adjusted for splits and bonuses. Sorted by the 200 day run, then 100, 50, 21 and 10.",
+    pm: "Persistent momentum scan (long only). Stocks with a close between 20 and 30000 and a 20-day turnover (average close times average shares) of at least 5 crore. Each number is the sessions since the close was last below that EMA, so 0 means it is below it today. Prices are adjusted for splits and bonuses. Sorted by the 200 day run, then 100, 50, 21 and 10, or by ADR % (the average of high / low - 1 over the last 20 sessions) with the selector. The day range is rounded to 0.2%.",
     gain: "Pure gainers: the return over the last " + gainLabel(gainN) + " (" + gainN + " sessions), adjusted for splits and bonuses, " + (isShort ? "lowest first among F&O stocks. " : "highest first. "),
     ud: "(Up days − down days) as % of days over " + gainLabel(udN) + ". " + (isShort ? "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return below zero, most negative first." : "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return above zero.")}[sortKey] + (isShort ? " # = weakness rank among F&O stocks (1 = weakest). Shorts are limited to stocks in F&O on that day." : sortKey === "gain" ? " # = rank by this return." : " # = momentum rank.");
 }
-$("seg").onclick = e => { const b = e.target.closest("button"); if(b){ sortKey = b.dataset.sort; $("gainn").hidden = sortKey !== "gain"; $("udn").hidden = sortKey !== "ud"; $("r2n").hidden = $("r2dir").hidden = sortKey !== "r2"; momentum(idxFor(cur)); } };
+$("seg").onclick = e => { const b = e.target.closest("button"); if(b){ sortKey = b.dataset.sort; $("gainn").hidden = sortKey !== "gain"; $("udn").hidden = sortKey !== "ud"; $("pmsort").hidden = $("pmflt").hidden = sortKey !== "pm"; $("r2n").hidden = $("r2dir").hidden = sortKey !== "r2"; momentum(idxFor(cur)); } };
 $("gainn").onchange = e => { gainN = +e.target.value; try { localStorage.setItem(GKEY, String(gainN)); } catch(x) {} momentum(idxFor(cur)); };
+$("pmsort").onchange = e => { pmSort = e.target.value; try { localStorage.setItem(PMKEY, pmSort); } catch(x) {} momentum(idxFor(cur)); };
 $("udn").onchange = e => { udN = +e.target.value; try { localStorage.setItem(UDKEY, String(udN)); } catch(x) {} momentum(idxFor(cur)); };
 $("r2n").onchange = e => { r2N = +e.target.value; try { localStorage.setItem(R2KEY, String(r2N)); } catch(x) {} momentum(idxFor(cur)); };
 $("r2dir").onclick = () => { r2Asc = !r2Asc; try { localStorage.setItem(R2DKEY, r2Asc ? "1" : "0"); } catch(x) {} paintR2Dir(); momentum(idxFor(cur)); };
