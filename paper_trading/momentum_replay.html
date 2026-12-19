@@ -385,7 +385,7 @@ body{padding-bottom:70px}
     <button class="solo" id="dl" type="button">Download .txt</button></div></div>
   <div class="mut" id="msub"></div>
   <div class="filters"><input id="filter" placeholder="Filter by symbol" aria-label="Filter by symbol" autocomplete="off">
-    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button><button data-sort="flag" title="Big move, orderly pullback with higher lows, then a breakout">Flag</button><button data-sort="ep" title="Episodic pivot: opened 10%+ above the previous close on 3x the usual volume">EP</button></div><select id="flagsel" aria-label="Flag scanner: show" hidden><option value="brk">Breakout today</option><option value="set">Setup, not yet broken out</option></select><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><select id="r2n" aria-label="R²: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><button id="r2dir" class="solo" type="button" hidden></button></div>
+    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button><button data-sort="pm" title="Persistent momentum scan: days each stock has stayed above its 10, 21, 50, 100 and 200 day EMA">Persistent</button></div><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><select id="r2n" aria-label="R²: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><button id="r2dir" class="solo" type="button" hidden></button></div>
   <div class="hifilt" role="group" aria-label="Near a high">
     <button type="button" class="chipbtn" id="hi52" title="Close within the chosen distance of its highest close in the last 252 sessions">Near 52-week high</button>
     <button type="button" class="chipbtn" id="hiath" title="Close within the chosen distance of its highest close since mid-2005, where this page's prices start">Near all-time high</button>
@@ -913,6 +913,36 @@ const GKEY = "m10replay.gainn";
 let gainN = 252; try { gainN = +localStorage.getItem(GKEY) || 252; } catch(e) {}
 if(![21,42,63,126,189,252].includes(gainN)) gainN = 252;
 $("gainn").value = String(gainN);
+// ---- persistent momentum scan (from the AmiBroker scan): close 20 to 30000, 20-day turnover of at least 5 crore; for each of the 10, 21, 50, 100 and 200 day EMA, the sessions since the close was last below it
+const PM_N = [10, 21, 50, 100, 200];
+const pmCache = new Map(); let pmLoading = false;
+function pmMap(i){                  // symbol -> {c: [sessions above each EMA], dto: crore}; null while the traded-value data is still loading
+  if(!TVC){ if(!pmLoading){ pmLoading = true; Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]).then(([a, b]) => { OHL = a; TVC = b; pmLoading = false; momentum(idxFor(cur)); }); } return null; }
+  if(pmCache.has(i)) return pmCache.get(i);
+  const out = new Map();
+  for(const m of stockMap.values()){
+    const o = i - m.start; if(o < 0 || o >= m.len || !VOL[m.off+o]) continue;
+    const close = PX[m.off+o] / 100; if(!(close >= 20 && close <= 30000)) continue;
+    const s0 = Math.max(m.start, i - 1500), a = []; let last = NaN, ps = 0, sh = 0, n20 = 0;
+    for(let k = s0; k <= i; k++){
+      const kk = m.off + k - m.start, p = PX[kk]; let v = NaN, sc = 1;
+      if(p){ for(const [kE, f] of m.ev) if(kE > k && kE <= i) sc /= f; v = p / 100 * sc; }
+      if(isFinite(v)) last = v;
+      a.push(last);
+      if(k > i - 20 && p && TVC[kk]){ ps += v; sh += Math.exp(TVC[kk] / 8) / (p / 100) / sc; n20++; }   // adjusted price and share count
+    }
+    if(n20 < 15 || !isFinite(a[0])) continue;
+    const dto = (ps / n20) * (sh / n20) / 1e7; if(!(dto >= 5)) continue;
+    const T = a.length - 1, c = PM_N.map(n => {
+      const al = 2 / (n + 1); let e = a[0], lastBelow = -1;
+      for(let k = 1; k <= T; k++){ e += al * (a[k] - e); if(a[k] < e) lastBelow = k; }
+      return T - lastBelow;
+    });
+    out.set(m.sym, {c, dto});
+  }
+  if(pmCache.size > 40) pmCache.delete(pmCache.keys().next().value);
+  pmCache.set(i, out); return out;
+}
 const gainCache = new Map();
 function gainMap(i, n){            // symbol -> return % over the last n sessions, adjusted for splits and bonuses; only stocks in the list that day with a price n sessions ago
   const key = i + "|" + n; if(gainCache.has(key)) return gainCache.get(key);
@@ -962,80 +992,6 @@ function udMap(i, n){             // symbol -> {ud: (up days - down days) as % o
   if(udCache.size > 80) udCache.delete(udCache.keys().next().value);
   udCache.set(key, out); return out;
 }
-// ---- EP scanner (episodic pivot): the stock opened more than 10% above the previous close, on more than 3x its average volume of the 20 sessions before
-const epCache = new Map(); let epLoading = false;
-function epMap(i){                    // symbol -> {surge = gap %, len = volume multiple}; null while the day ranges are still loading
-  if(!OHL || !TVC){ if(!epLoading){ epLoading = true; Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]).then(([a, b]) => { OHL = a; TVC = b; epLoading = false; momentum(idxFor(cur)); }); } return null; }
-  if(epCache.has(i)) return epCache.get(i);
-  const out = new Map();
-  for(const m of stockMap.values()){
-    const o = i - m.start; if(o < 1 || o >= m.len || !VOL[m.off+o]) continue;
-    const at = m.off + o, pv = at - 1; if(!PX[at] || !PX[pv] || !TVC[at]) continue;
-    let f = 1; for(const [kE, fa] of m.ev) if(kE === i) f *= fa;                    // a split or bonus today restates the previous close
-    const open = PX[at] * (1 + OHL[at] / 500), gap = open / (PX[pv] / f) - 1;
-    if(!(gap > 0.10)) continue;
-    let sum = 0, n = 0;                                                            // average shares traded over the 20 sessions before, in today's share count
-    for(let k = i - 20; k < i; k++){
-      const kk = m.off + k - m.start; if(k < m.start || !PX[kk] || !TVC[kk]) continue;
-      let sc = 1; for(const [kE, fa] of m.ev) if(kE > k && kE <= i) sc *= fa;
-      sum += Math.exp(TVC[kk] / 8) / PX[kk] * sc; n++;
-    }
-    if(n < 15) continue;
-    const mult = (Math.exp(TVC[at] / 8) / PX[at]) / (sum / n);
-    if(mult > 3) out.set(m.sym, {surge: gap * 100, len: mult, pull: 0});
-  }
-  if(epCache.size > 40) epCache.delete(epCache.keys().next().value);
-  epCache.set(i, out); return out;
-}
-// ---- flag scanner: a 30%+ move in the last 1-3 months, an orderly 2-week to 2-month pullback (higher lows, tightening, surfing the rising 10/20-day), then a breakout
-const FLKEY = "m10replay.flagsel";
-let flagSel = "brk"; try { flagSel = localStorage.getItem(FLKEY) === "set" ? "set" : "brk"; } catch(e) {}
-$("flagsel").value = flagSel;
-const flagCache = new Map();
-function flagMap(i, mode){          // symbol -> {surge %, len (sessions since the peak), pull % (retrace of the move)}
-  const key = i + "|" + mode; if(flagCache.has(key)) return flagCache.get(key);
-  const out = new Map();
-  for(const m of stockMap.values()){
-    const o = i - m.start; if(o < 0 || o >= m.len || !VOL[m.off+o]) continue;
-    const s0 = Math.max(m.start, i - 160); if(i - s0 < 90) continue;
-    const a = []; let last = NaN, bad = 0;
-    for(let k = s0; k <= i; k++){
-      const p = PX[m.off + k - m.start]; let v = NaN;
-      if(p){ let sc = 1; for(const [kE, f] of m.ev) if(kE > k && kE <= i) sc /= f; v = p * sc; }
-      if(isFinite(v)) last = v; else bad++;
-      a.push(isFinite(last) ? last : NaN);
-    }
-    if(!isFinite(a[0]) || bad > 12) continue;
-    const T = a.length - 1, E = mode === "brk" ? T - 1 : T;
-    const ema = n => { const al = 2 / (n + 1), e = [a[0]]; for(let k = 1; k <= T; k++) e.push(e[k-1] + al * (a[k] - e[k-1])); return e; };
-    const e10 = ema(10), e20 = ema(20), e50 = ema(50);
-    let kp = -1, pk = -Infinity;                                   // peak of the earlier move within the last 63 sessions
-    for(let k = Math.max(0, E - 63); k <= E; k++) if(a[k] >= pk){ pk = a[k]; kp = k; }
-    const L = E - kp; if(L < 10 || L > 45) continue;               // consolidation of 2 weeks to about 2 months
-    let lo = Infinity; for(let k = Math.max(0, kp - 30); k <= kp; k++) lo = Math.min(lo, a[k]);
-    const surge = pk / lo - 1; if(!(surge >= 0.30)) continue;     // the move itself, built over up to 6 weeks
-    let tr = Infinity, ch = -Infinity;
-    for(let k = kp + 1; k <= E; k++){ tr = Math.min(tr, a[k]); ch = Math.max(ch, a[k]); }
-    const pull = (pk - tr) / (pk - lo); if(pull > 0.5) continue;  // orderly: gives back at most half of the move
-    const h = kp + Math.floor(L / 2);
-    let l1 = Infinity, l2 = Infinity;
-    for(let k = kp + 1; k <= h; k++) l1 = Math.min(l1, a[k]);
-    for(let k = h + 1; k <= E; k++) l2 = Math.min(l2, a[k]);
-    if(!(l2 >= l1)) continue;                                      // higher lows
-    const t = Math.floor(L / 3), rg = (x, y) => { let mn = Infinity, mx = -Infinity; for(let k = x; k <= y; k++){ mn = Math.min(mn, a[k]); mx = Math.max(mx, a[k]); } return mx / mn - 1; };
-    const rLast = rg(E - t + 1, E); if(!(rLast < rg(kp + 1, kp + t)) || rLast > 0.12) continue;   // range tightens and ends narrow
-    let above = 0; for(let k = kp + 1; k <= E; k++) if(a[k] >= e20[k] * 0.99) above++;
-    if(above < 0.8 * L) continue;                                  // surfs the 20-day
-    if(!(e10[E] > e20[E] && e10[E] > e10[E-5] && e20[E] > e20[E-5] && a[E] >= e20[E] * 0.99 && a[E] >= e50[E] * 0.98)) continue;
-    if(mode === "brk"){
-      const g = a[T] / a[T-1] - 1; let ab = 0; for(let k = E - 9; k <= E; k++) ab += Math.abs(a[k] / a[k-1] - 1) / 10;
-      if(!(a[T] > ch && g >= 0.02 && g >= 1.5 * ab)) continue;      // range expansion out of the base
-    } else if(!(a[T] >= ch * 0.96)) continue;                      // setup: still inside the base, close to its top
-    out.set(m.sym, {surge: surge * 100, len: L, pull: pull * 100});
-  }
-  if(flagCache.size > 40) flagCache.delete(flagCache.keys().next().value);
-  flagCache.set(key, out); return out;
-}
 let sortKey = "score", shown = [], daySort = 0;      // 0 off, 1 gainers first, -1 losers first
 const crore = v => v === null ? "-" : "₹" + Math.round(v).toLocaleString("en-IN") + " Cr";
 function momentum(i){
@@ -1047,13 +1003,13 @@ function momentum(i){
   const weakest = (j) => rankDay(j).rows.filter(r => inFno(r.s, days[j].d)).reverse();
   const frank = isShort ? new Map(weakest(i).map((r, k) => [r.s, k + 1])) : null;
   const before = new Set(i ? (isShort ? weakest(i-1).slice(0,10) : rankDay(i-1).rows.slice(0,10)).map(r => r.s) : []);
-  const epOn = sortKey === "ep", flagOn = sortKey === "flag" || epOn, gainMode = sortKey === "gain"; let gmap = null, grank = null, gBefore = null, gLeft = 0;
+  const pmOn = sortKey === "pm", gainMode = sortKey === "gain"; let gmap = null, grank = null, gBefore = null, gLeft = 0;
   const gorder = j => { const G = gainMap(j, gainN); let l = rankDay(j).rows.filter(r => G.has(r.s)); if(isShort) l = l.filter(r => inFno(r.s, days[j].d)); return l.sort((x,y) => (G.get(y.s) - G.get(x.s)) * (isShort ? -1 : 1)); };
   let list = rows;
   if(gainMode){ const ord = gorder(i); gmap = gainMap(i, gainN); grank = new Map(ord.map((r,k) => [r.s, k+1])); gBefore = new Set(i ? gorder(i-1).slice(0,10).map(r => r.s) : []); gLeft = rows.length + short - rows.filter(r => gmap.has(r.s)).length; list = ord; }
   if(sortKey === "r2"){ const U = udMap(i, r2N), want = isShort ? -1 : 1;       // rising lines for longs, falling lines for shorts
     list = list.filter(r => { const v = U.get(r.s); return v && v.r2 !== null && v.slope === want && v.ret * want > 0; }).map(r => ({...r, r2: U.get(r.s).r2})); }
-  if(flagOn){ const F = (epOn ? epMap(i) : flagMap(i, flagSel)) || new Map(); list = isShort ? [] : list.filter(r => F.has(r.s)).map(r => ({...r, fl: F.get(r.s)})).sort((x,y) => y.fl.surge - x.fl.surge); }
+  if(pmOn){ const P = pmMap(i) || new Map(); list = isShort ? [] : list.filter(r => P.has(r.s)).map(r => ({...r, pm: P.get(r.s)})).sort((x,y) => { for(let q = 4; q >= 0; q--) if(y.pm.c[q] !== x.pm.c[q]) return y.pm.c[q] - x.pm.c[q]; return y.pm.dto - x.pm.dto; }); }
   if(sortKey === "ud"){ const U = udMap(i, udN); list = list.filter(r => U.has(r.s)).map(r => ({...r, ud: U.get(r.s).ud, udRet: U.get(r.s).ret})).filter(r => isShort ? r.udRet < 0 : r.udRet > 0); }
   if(gainMode){
     if(!isShort && univ !== "all") list = list.filter(r => inFno(r.s, dayD) === (univ === "fno"));
@@ -1063,41 +1019,38 @@ function momentum(i){
     else list = [...list].sort((x,y) => x.ud - y.ud || x.r[1] - y.r[1]);
     list = list.filter(r => inFno(r.s, dayD));
   } else {
-    if(sortKey !== "score" && !flagOn) list = [...list].sort((x,y) => (y[sortKey] ?? -Infinity) - (x[sortKey] ?? -Infinity) || y.r[1] - x.r[1]);
+    if(sortKey !== "score" && !pmOn) list = [...list].sort((x,y) => (y[sortKey] ?? -Infinity) - (x[sortKey] ?? -Infinity) || y.r[1] - x.r[1]);
     if(univ !== "all") list = list.filter(r => inFno(r.s, dayD) === (univ === "fno"));
   }
   if(sortKey === "r2" && r2Asc) list = [...list].reverse();
   if(hiF.w52 || hiF.ath) list = list.filter(r => nearHigh(r.s, i));
   if(olOn) list = list.filter(r => openLow(r.s, i));
-  const frk = flagOn ? new Map(list.map((r, k) => [r.s, k + 1])) : null;
-  const fBefore = flagOn && i && !isShort ? new Set([...((epOn ? epMap(i-1) : flagMap(i-1, flagSel)) || new Map())].sort((x,y) => y[1].surge - x[1].surge).slice(0,10).map(e => e[0])) : null;
+  const prk = pmOn ? new Map(list.map((r, k) => [r.s, k + 1])) : null;
   list = q ? list.filter(r => r.s.includes(q)) : list.slice(0, top);
   if(daySort) list = [...list].sort((x,y) => x.day === null ? 1 : y.day === null ? -1 : (y.day - x.day) * daySort);
   shown = list;
   $("mcount").textContent = rows.length;
-  $("msub").innerHTML = `Ranked on the close of <b>${nice(days[i].d, {weekday:"short",day:"numeric",month:"short",year:"numeric"})}</b> · ${isShort ? "weakest 10 F&O stocks highlighted" : "top 10 highlighted"}${(hiF.w52 || hiF.ath) ? ` · only stocks within ${hiF.dist}% of their ${[hiF.w52 && "52-week high", hiF.ath && "all-time high"].filter(Boolean).join(" and ")}` : ""}` +
-    (flagOn ? (isShort ? ` · the ${epOn ? "EP" : "flag"} scanner is long only` : epOn ? (OHL ? " · EP: opened 10%+ above the previous close on 3x volume, biggest gap first" : " · loading the day ranges…") : ` · ${flagSel === "brk" ? "flag breakouts today" : "flag setups, still inside the base"}, biggest earlier move first`) : gainMode ? ` · pure gainers over ${gainLabel(gainN)}, ${isShort ? "weakest" : "strongest"} first` + (gLeft ? ` · ${gLeft} left out (not enough price history)` : "") : (short ? ` · ${short} left out (under 6 months of prices)` : ""));
+  $("msub").innerHTML = `Ranked on the close of <b>${nice(days[i].d, {weekday:"short",day:"numeric",month:"short",year:"numeric"})}</b> · ${isShort ? "weakest 10 F&O stocks highlighted" : pmOn ? "all stocks passing the scan" : "top 10 highlighted"}${(hiF.w52 || hiF.ath) ? ` · only stocks within ${hiF.dist}% of their ${[hiF.w52 && "52-week high", hiF.ath && "all-time high"].filter(Boolean).join(" and ")}` : ""}` +
+    (pmOn ? (isShort ? " · the persistent scan is long only" : TVC ? " · persistent momentum: close 20 to 30000, 20-day turnover 5 crore or more, longest run above the 200 day EMA first" : " · loading the traded-value data…") : gainMode ? ` · pure gainers over ${gainLabel(gainN)}, ${isShort ? "weakest" : "strongest"} first` + (gLeft ? ` · ${gLeft} left out (not enough price history)` : "") : (short ? ` · ${short} left out (under 6 months of prices)` : ""));
   const size = v => sortKey === "vol" ? crore(v.vol/1e7) : crore(v.mcap);
   const ret = (r,c) => `<td class="${c<2?'wide':''}"><b class="${r.r[c]>=0?'up':'dn'}">${sign(r.r[c])}%</b><small>${r.p[c].toFixed(2)}</small></td>`;
   paint($("momentum"), !list.length ? '<div class="empty">No stock matches.</div>' :
-    `<table><thead><tr><th>#</th><th>Stock</th><th>Price</th><th class="sortable${daySort?' on':''}" data-daysort title="Sort this list by the day's gain or loss">Day % ${daySort===1?'↓':daySort===-1?'↑':'↕'}</th>${gainMode ? `<th>${gainLabel(gainN)}</th>` : ""}${epOn ? '<th title="Opening gap above the previous close, and the day\'s volume as a multiple of the 20-session average">Gap · volume</th>' : flagOn ? '<th title="The earlier move (low to peak) and how many sessions the base has lasted">Move · base</th>' : ""}<th class="wide">${sortKey==="vol"?"Traded value":"Market cap"}</th><th class="wide">1 month</th><th class="wide">3 month</th><th>6 month</th><th>R&sup2;</th><th>Up&minus;Dn</th><th>Score</th><th></th></tr></thead><tbody>` +
-    list.map(r => { const held = isOpen(r.s, i), rk = flagOn ? frk.get(r.s) : gainMode ? grank.get(r.s) : isShort ? frank.get(r.s) : r.rank;
-      return `<tr class="${rk<=10?'top':''}"><td><span class="rank">${rk}</span></td><td>${cicon(r.s)}<span class="name">${esc(r.s)}</span>${rk<=10 && i && !(flagOn ? fBefore : gainMode ? gBefore : before).has(r.s)?'<span class="tag">NEW</span>':''}</td>` +
-      `<td>${r.close.toFixed(2)}</td><td><b class="${r.day>=0?'up':'dn'}">${r.day===null?'-':sign(r.day,2)+'%'}</b></td>${gainMode ? `<td><b class="${gmap.get(r.s)>=0?'up':'dn'}">${sign(gmap.get(r.s))}%</b></td>` : ""}${epOn ? `<td><b class="up">+${r.fl.surge.toFixed(1)}%</b><small>${r.fl.len.toFixed(1)}x volume</small></td>` : flagOn ? `<td><b class="up">+${r.fl.surge.toFixed(0)}%</b><small>${r.fl.len} sessions</small></td>` : ""}<td class="wide">${size(r)}</td>${ret(r,0)}${ret(r,1)}${ret(r,2)}` +
+    `<table><thead><tr><th>#</th><th>Stock</th><th>Price</th><th class="sortable${daySort?' on':''}" data-daysort title="Sort this list by the day's gain or loss">Day % ${daySort===1?'↓':daySort===-1?'↑':'↕'}</th>${gainMode ? `<th>${gainLabel(gainN)}</th>` : ""}${pmOn ? '<th title="Sessions since the close was last below the EMA. Green: above it today; red: below it today">Sessions above EMA 10 · 21 · 50 · 100 · 200</th><th title="Average close times average shares of the last 20 sessions, in crore">Turnover (cr)</th>' : ""}<th class="wide">${sortKey==="vol"?"Traded value":"Market cap"}</th><th class="wide">1 month</th><th class="wide">3 month</th><th>6 month</th><th>R&sup2;</th><th>Up&minus;Dn</th><th>Score</th><th></th></tr></thead><tbody>` +
+    list.map(r => { const held = isOpen(r.s, i), rk = pmOn ? prk.get(r.s) : gainMode ? grank.get(r.s) : isShort ? frank.get(r.s) : r.rank;
+      return `<tr class="${rk<=10 && !pmOn?'top':''}"><td><span class="rank">${rk}</span></td><td>${cicon(r.s)}<span class="name">${esc(r.s)}</span>${!pmOn && rk<=10 && i && !(gainMode ? gBefore : before).has(r.s)?'<span class="tag">NEW</span>':''}</td>` +
+      `<td>${r.close.toFixed(2)}</td><td><b class="${r.day>=0?'up':'dn'}">${r.day===null?'-':sign(r.day,2)+'%'}</b></td>${gainMode ? `<td><b class="${gmap.get(r.s)>=0?'up':'dn'}">${sign(gmap.get(r.s))}%</b></td>` : ""}${pmOn ? `<td>${r.pm.c.map(v => `<b class="${v>0?'up':'dn'}" style="margin-right:.7em">${v}</b>`).join("")}</td><td>${r.pm.dto.toFixed(1)}</td>` : ""}<td class="wide">${size(r)}</td>${ret(r,0)}${ret(r,1)}${ret(r,2)}` +
       `<td>${r.r2===null?'-':r.r2.toFixed(2)}</td><td>${r.ud===null?'-':sign(r.ud,0)}</td><td><b>${r.score.toFixed(2)}</b></td>` +
       `<td><button class="mini" ${isShort ? 'data-short' : 'data-buy'}="${esc(r.s)}" ${held?'disabled':''}>${held?'Held':isShort?'Short':'Buy'}</button></td></tr>`; }).join("") + '</tbody></table>');
   $("mnote").textContent = {score: "Score = average of the 1, 3 and 6 month percentile ranks. The grey number under each return is its percentile.",
     r2: "R² of a straight line through log price over " + gainLabel(r2N) + "; 1.00 is perfectly straight. " + (isShort ? "Only falling lines with a " : "Only rising lines with a ") + gainLabel(r2N).replace("months", "month") + (isShort ? " return below zero." : " return above zero.") + (r2Asc ? " Lowest R² first." : " Highest R² first."),
-    ep: "EP scanner (long only), episodic pivot: today's open is more than 10% above the previous close, and the day's volume is more than 3 times the average of the 20 sessions before it. The gap is measured on adjusted prices, so splits and bonuses do not count as gaps. The open comes from the day-range data, which is rounded to 0.2%. Biggest gap first.",
-    flag: "Flag scanner (long only), on closes adjusted for splits: a rise of 30% or more within the last 1 to 3 months, then a base of 2 weeks to about 2 months that gives back at most half of that move, with higher lows, a range that tightens, closes mostly above the rising 10 and 20 day averages and above the 50 day. " + (flagSel === "brk" ? "Breakout today: the close is above the base and the day rose at least 2% and 1.5 times the base's usual daily move." : "Setup: still inside the base, within 4% of its top, no breakout yet."),
+    pm: "Persistent momentum scan (long only). Stocks with a close between 20 and 30000 and a 20-day turnover (average close times average shares) of at least 5 crore. Each number is the sessions since the close was last below that EMA, so 0 means it is below it today. Prices are adjusted for splits and bonuses. Sorted by the 200 day run, then 100, 50, 21 and 10.",
     gain: "Pure gainers: the return over the last " + gainLabel(gainN) + " (" + gainN + " sessions), adjusted for splits and bonuses, " + (isShort ? "lowest first among F&O stocks. " : "highest first. "),
     ud: "(Up days − down days) as % of days over " + gainLabel(udN) + ". " + (isShort ? "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return below zero, most negative first." : "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return above zero.")}[sortKey] + (isShort ? " # = weakness rank among F&O stocks (1 = weakest). Shorts are limited to stocks in F&O on that day." : sortKey === "gain" ? " # = rank by this return." : " # = momentum rank.");
 }
-$("seg").onclick = e => { const b = e.target.closest("button"); if(b){ sortKey = b.dataset.sort; $("gainn").hidden = sortKey !== "gain"; $("udn").hidden = sortKey !== "ud"; $("r2n").hidden = $("r2dir").hidden = sortKey !== "r2"; $("flagsel").hidden = sortKey !== "flag"; momentum(idxFor(cur)); } };
+$("seg").onclick = e => { const b = e.target.closest("button"); if(b){ sortKey = b.dataset.sort; $("gainn").hidden = sortKey !== "gain"; $("udn").hidden = sortKey !== "ud"; $("r2n").hidden = $("r2dir").hidden = sortKey !== "r2"; momentum(idxFor(cur)); } };
 $("gainn").onchange = e => { gainN = +e.target.value; try { localStorage.setItem(GKEY, String(gainN)); } catch(x) {} momentum(idxFor(cur)); };
 $("udn").onchange = e => { udN = +e.target.value; try { localStorage.setItem(UDKEY, String(udN)); } catch(x) {} momentum(idxFor(cur)); };
 $("r2n").onchange = e => { r2N = +e.target.value; try { localStorage.setItem(R2KEY, String(r2N)); } catch(x) {} momentum(idxFor(cur)); };
-$("flagsel").onchange = e => { flagSel = e.target.value; try { localStorage.setItem(FLKEY, flagSel); } catch(x) {} momentum(idxFor(cur)); };
 $("r2dir").onclick = () => { r2Asc = !r2Asc; try { localStorage.setItem(R2DKEY, r2Asc ? "1" : "0"); } catch(x) {} paintR2Dir(); momentum(idxFor(cur)); };
 $("side").onclick = e => { const b = e.target.closest("button"); if(!b) return; side = b.dataset.side; try { localStorage.setItem(SKEY, side); } catch(x) {} paintSide(); show(cur); };
 paintSide();
