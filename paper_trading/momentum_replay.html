@@ -385,7 +385,7 @@ body{padding-bottom:70px}
     <button class="solo" id="dl" type="button">Download .txt</button></div></div>
   <div class="mut" id="msub"></div>
   <div class="filters"><input id="filter" placeholder="Filter by symbol" aria-label="Filter by symbol" autocomplete="off">
-    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button><button data-sort="flag" title="Big move, orderly pullback with higher lows, then a breakout">Flag</button></div><select id="flagsel" aria-label="Flag scanner: show" hidden><option value="brk">Breakout today</option><option value="set">Setup, not yet broken out</option></select><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><select id="r2n" aria-label="R²: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><button id="r2dir" class="solo" type="button" hidden></button></div>
+    <div class="seg" id="seg"><button data-sort="score">Score</button><button data-sort="r2">R&sup2;</button><button data-sort="ud">Up&minus;Down</button><button data-sort="gain" title="Pure gainers: the biggest return over the period chosen">Gainers</button><button data-sort="flag" title="Big move, orderly pullback with higher lows, then a breakout">Flag</button><button data-sort="ep" title="Episodic pivot: opened 10%+ above the previous close on 3x the usual volume">EP</button></div><select id="flagsel" aria-label="Flag scanner: show" hidden><option value="brk">Breakout today</option><option value="set">Setup, not yet broken out</option></select><select id="gainn" aria-label="Gainers: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63">3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252" selected>12 months</option></select><select id="udn" aria-label="Up-Down: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><select id="r2n" aria-label="R²: look-back period" hidden><option value="21">1 month</option><option value="42">2 months</option><option value="63" selected>3 months</option><option value="126">6 months</option><option value="189">9 months</option><option value="252">12 months</option></select><button id="r2dir" class="solo" type="button" hidden></button></div>
   <div class="hifilt" role="group" aria-label="Near a high">
     <button type="button" class="chipbtn" id="hi52" title="Close within the chosen distance of its highest close in the last 252 sessions">Near 52-week high</button>
     <button type="button" class="chipbtn" id="hiath" title="Close within the chosen distance of its highest close since mid-2005, where this page's prices start">Near all-time high</button>
@@ -962,6 +962,31 @@ function udMap(i, n){             // symbol -> {ud: (up days - down days) as % o
   if(udCache.size > 80) udCache.delete(udCache.keys().next().value);
   udCache.set(key, out); return out;
 }
+// ---- EP scanner (episodic pivot): the stock opened more than 10% above the previous close, on more than 3x its average volume of the 20 sessions before
+const epCache = new Map(); let epLoading = false;
+function epMap(i){                    // symbol -> {surge = gap %, len = volume multiple}; null while the day ranges are still loading
+  if(!OHL || !TVC){ if(!epLoading){ epLoading = true; Promise.all([unpack("ohl", Int8Array), unpack("tv", Uint8Array)]).then(([a, b]) => { OHL = a; TVC = b; epLoading = false; momentum(idxFor(cur)); }); } return null; }
+  if(epCache.has(i)) return epCache.get(i);
+  const out = new Map();
+  for(const m of stockMap.values()){
+    const o = i - m.start; if(o < 1 || o >= m.len || !VOL[m.off+o]) continue;
+    const at = m.off + o, pv = at - 1; if(!PX[at] || !PX[pv] || !TVC[at]) continue;
+    let f = 1; for(const [kE, fa] of m.ev) if(kE === i) f *= fa;                    // a split or bonus today restates the previous close
+    const open = PX[at] * (1 + OHL[at] / 500), gap = open / (PX[pv] / f) - 1;
+    if(!(gap > 0.10)) continue;
+    let sum = 0, n = 0;                                                            // average shares traded over the 20 sessions before, in today's share count
+    for(let k = i - 20; k < i; k++){
+      const kk = m.off + k - m.start; if(k < m.start || !PX[kk] || !TVC[kk]) continue;
+      let sc = 1; for(const [kE, fa] of m.ev) if(kE > k && kE <= i) sc *= fa;
+      sum += Math.exp(TVC[kk] / 8) / PX[kk] * sc; n++;
+    }
+    if(n < 15) continue;
+    const mult = (Math.exp(TVC[at] / 8) / PX[at]) / (sum / n);
+    if(mult > 3) out.set(m.sym, {surge: gap * 100, len: mult, pull: 0});
+  }
+  if(epCache.size > 40) epCache.delete(epCache.keys().next().value);
+  epCache.set(i, out); return out;
+}
 // ---- flag scanner: a 30%+ move in the last 1-3 months, an orderly 2-week to 2-month pullback (higher lows, tightening, surfing the rising 10/20-day), then a breakout
 const FLKEY = "m10replay.flagsel";
 let flagSel = "brk"; try { flagSel = localStorage.getItem(FLKEY) === "set" ? "set" : "brk"; } catch(e) {}
@@ -1022,13 +1047,13 @@ function momentum(i){
   const weakest = (j) => rankDay(j).rows.filter(r => inFno(r.s, days[j].d)).reverse();
   const frank = isShort ? new Map(weakest(i).map((r, k) => [r.s, k + 1])) : null;
   const before = new Set(i ? (isShort ? weakest(i-1).slice(0,10) : rankDay(i-1).rows.slice(0,10)).map(r => r.s) : []);
-  const flagOn = sortKey === "flag", gainMode = sortKey === "gain"; let gmap = null, grank = null, gBefore = null, gLeft = 0;
+  const epOn = sortKey === "ep", flagOn = sortKey === "flag" || epOn, gainMode = sortKey === "gain"; let gmap = null, grank = null, gBefore = null, gLeft = 0;
   const gorder = j => { const G = gainMap(j, gainN); let l = rankDay(j).rows.filter(r => G.has(r.s)); if(isShort) l = l.filter(r => inFno(r.s, days[j].d)); return l.sort((x,y) => (G.get(y.s) - G.get(x.s)) * (isShort ? -1 : 1)); };
   let list = rows;
   if(gainMode){ const ord = gorder(i); gmap = gainMap(i, gainN); grank = new Map(ord.map((r,k) => [r.s, k+1])); gBefore = new Set(i ? gorder(i-1).slice(0,10).map(r => r.s) : []); gLeft = rows.length + short - rows.filter(r => gmap.has(r.s)).length; list = ord; }
   if(sortKey === "r2"){ const U = udMap(i, r2N), want = isShort ? -1 : 1;       // rising lines for longs, falling lines for shorts
     list = list.filter(r => { const v = U.get(r.s); return v && v.r2 !== null && v.slope === want && v.ret * want > 0; }).map(r => ({...r, r2: U.get(r.s).r2})); }
-  if(flagOn){ const F = flagMap(i, flagSel); list = isShort ? [] : list.filter(r => F.has(r.s)).map(r => ({...r, fl: F.get(r.s)})).sort((x,y) => y.fl.surge - x.fl.surge); }
+  if(flagOn){ const F = (epOn ? epMap(i) : flagMap(i, flagSel)) || new Map(); list = isShort ? [] : list.filter(r => F.has(r.s)).map(r => ({...r, fl: F.get(r.s)})).sort((x,y) => y.fl.surge - x.fl.surge); }
   if(sortKey === "ud"){ const U = udMap(i, udN); list = list.filter(r => U.has(r.s)).map(r => ({...r, ud: U.get(r.s).ud, udRet: U.get(r.s).ret})).filter(r => isShort ? r.udRet < 0 : r.udRet > 0); }
   if(gainMode){
     if(!isShort && univ !== "all") list = list.filter(r => inFno(r.s, dayD) === (univ === "fno"));
@@ -1045,24 +1070,25 @@ function momentum(i){
   if(hiF.w52 || hiF.ath) list = list.filter(r => nearHigh(r.s, i));
   if(olOn) list = list.filter(r => openLow(r.s, i));
   const frk = flagOn ? new Map(list.map((r, k) => [r.s, k + 1])) : null;
-  const fBefore = flagOn && i && !isShort ? new Set([...flagMap(i-1, flagSel)].sort((x,y) => y[1].surge - x[1].surge).slice(0,10).map(e => e[0])) : null;
+  const fBefore = flagOn && i && !isShort ? new Set([...((epOn ? epMap(i-1) : flagMap(i-1, flagSel)) || new Map())].sort((x,y) => y[1].surge - x[1].surge).slice(0,10).map(e => e[0])) : null;
   list = q ? list.filter(r => r.s.includes(q)) : list.slice(0, top);
   if(daySort) list = [...list].sort((x,y) => x.day === null ? 1 : y.day === null ? -1 : (y.day - x.day) * daySort);
   shown = list;
   $("mcount").textContent = rows.length;
   $("msub").innerHTML = `Ranked on the close of <b>${nice(days[i].d, {weekday:"short",day:"numeric",month:"short",year:"numeric"})}</b> · ${isShort ? "weakest 10 F&O stocks highlighted" : "top 10 highlighted"}${(hiF.w52 || hiF.ath) ? ` · only stocks within ${hiF.dist}% of their ${[hiF.w52 && "52-week high", hiF.ath && "all-time high"].filter(Boolean).join(" and ")}` : ""}` +
-    (flagOn ? (isShort ? " · the flag scanner is long only" : ` · ${flagSel === "brk" ? "flag breakouts today" : "flag setups, still inside the base"}, biggest earlier move first`) : gainMode ? ` · pure gainers over ${gainLabel(gainN)}, ${isShort ? "weakest" : "strongest"} first` + (gLeft ? ` · ${gLeft} left out (not enough price history)` : "") : (short ? ` · ${short} left out (under 6 months of prices)` : ""));
+    (flagOn ? (isShort ? ` · the ${epOn ? "EP" : "flag"} scanner is long only` : epOn ? (OHL ? " · EP: opened 10%+ above the previous close on 3x volume, biggest gap first" : " · loading the day ranges…") : ` · ${flagSel === "brk" ? "flag breakouts today" : "flag setups, still inside the base"}, biggest earlier move first`) : gainMode ? ` · pure gainers over ${gainLabel(gainN)}, ${isShort ? "weakest" : "strongest"} first` + (gLeft ? ` · ${gLeft} left out (not enough price history)` : "") : (short ? ` · ${short} left out (under 6 months of prices)` : ""));
   const size = v => sortKey === "vol" ? crore(v.vol/1e7) : crore(v.mcap);
   const ret = (r,c) => `<td class="${c<2?'wide':''}"><b class="${r.r[c]>=0?'up':'dn'}">${sign(r.r[c])}%</b><small>${r.p[c].toFixed(2)}</small></td>`;
   paint($("momentum"), !list.length ? '<div class="empty">No stock matches.</div>' :
-    `<table><thead><tr><th>#</th><th>Stock</th><th>Price</th><th class="sortable${daySort?' on':''}" data-daysort title="Sort this list by the day's gain or loss">Day % ${daySort===1?'↓':daySort===-1?'↑':'↕'}</th>${gainMode ? `<th>${gainLabel(gainN)}</th>` : ""}${flagOn ? '<th title="The earlier move (low to peak) and how many sessions the base has lasted">Move · base</th>' : ""}<th class="wide">${sortKey==="vol"?"Traded value":"Market cap"}</th><th class="wide">1 month</th><th class="wide">3 month</th><th>6 month</th><th>R&sup2;</th><th>Up&minus;Dn</th><th>Score</th><th></th></tr></thead><tbody>` +
+    `<table><thead><tr><th>#</th><th>Stock</th><th>Price</th><th class="sortable${daySort?' on':''}" data-daysort title="Sort this list by the day's gain or loss">Day % ${daySort===1?'↓':daySort===-1?'↑':'↕'}</th>${gainMode ? `<th>${gainLabel(gainN)}</th>` : ""}${epOn ? '<th title="Opening gap above the previous close, and the day\'s volume as a multiple of the 20-session average">Gap · volume</th>' : flagOn ? '<th title="The earlier move (low to peak) and how many sessions the base has lasted">Move · base</th>' : ""}<th class="wide">${sortKey==="vol"?"Traded value":"Market cap"}</th><th class="wide">1 month</th><th class="wide">3 month</th><th>6 month</th><th>R&sup2;</th><th>Up&minus;Dn</th><th>Score</th><th></th></tr></thead><tbody>` +
     list.map(r => { const held = isOpen(r.s, i), rk = flagOn ? frk.get(r.s) : gainMode ? grank.get(r.s) : isShort ? frank.get(r.s) : r.rank;
       return `<tr class="${rk<=10?'top':''}"><td><span class="rank">${rk}</span></td><td>${cicon(r.s)}<span class="name">${esc(r.s)}</span>${rk<=10 && i && !(flagOn ? fBefore : gainMode ? gBefore : before).has(r.s)?'<span class="tag">NEW</span>':''}</td>` +
-      `<td>${r.close.toFixed(2)}</td><td><b class="${r.day>=0?'up':'dn'}">${r.day===null?'-':sign(r.day,2)+'%'}</b></td>${gainMode ? `<td><b class="${gmap.get(r.s)>=0?'up':'dn'}">${sign(gmap.get(r.s))}%</b></td>` : ""}${flagOn ? `<td><b class="up">+${r.fl.surge.toFixed(0)}%</b><small>${r.fl.len} sessions</small></td>` : ""}<td class="wide">${size(r)}</td>${ret(r,0)}${ret(r,1)}${ret(r,2)}` +
+      `<td>${r.close.toFixed(2)}</td><td><b class="${r.day>=0?'up':'dn'}">${r.day===null?'-':sign(r.day,2)+'%'}</b></td>${gainMode ? `<td><b class="${gmap.get(r.s)>=0?'up':'dn'}">${sign(gmap.get(r.s))}%</b></td>` : ""}${epOn ? `<td><b class="up">+${r.fl.surge.toFixed(1)}%</b><small>${r.fl.len.toFixed(1)}x volume</small></td>` : flagOn ? `<td><b class="up">+${r.fl.surge.toFixed(0)}%</b><small>${r.fl.len} sessions</small></td>` : ""}<td class="wide">${size(r)}</td>${ret(r,0)}${ret(r,1)}${ret(r,2)}` +
       `<td>${r.r2===null?'-':r.r2.toFixed(2)}</td><td>${r.ud===null?'-':sign(r.ud,0)}</td><td><b>${r.score.toFixed(2)}</b></td>` +
       `<td><button class="mini" ${isShort ? 'data-short' : 'data-buy'}="${esc(r.s)}" ${held?'disabled':''}>${held?'Held':isShort?'Short':'Buy'}</button></td></tr>`; }).join("") + '</tbody></table>');
   $("mnote").textContent = {score: "Score = average of the 1, 3 and 6 month percentile ranks. The grey number under each return is its percentile.",
     r2: "R² of a straight line through log price over " + gainLabel(r2N) + "; 1.00 is perfectly straight. " + (isShort ? "Only falling lines with a " : "Only rising lines with a ") + gainLabel(r2N).replace("months", "month") + (isShort ? " return below zero." : " return above zero.") + (r2Asc ? " Lowest R² first." : " Highest R² first."),
+    ep: "EP scanner (long only), episodic pivot: today's open is more than 10% above the previous close, and the day's volume is more than 3 times the average of the 20 sessions before it. The gap is measured on adjusted prices, so splits and bonuses do not count as gaps. The open comes from the day-range data, which is rounded to 0.2%. Biggest gap first.",
     flag: "Flag scanner (long only), on closes adjusted for splits: a rise of 30% or more within the last 1 to 3 months, then a base of 2 weeks to about 2 months that gives back at most half of that move, with higher lows, a range that tightens, closes mostly above the rising 10 and 20 day averages and above the 50 day. " + (flagSel === "brk" ? "Breakout today: the close is above the base and the day rose at least 2% and 1.5 times the base's usual daily move." : "Setup: still inside the base, within 4% of its top, no breakout yet."),
     gain: "Pure gainers: the return over the last " + gainLabel(gainN) + " (" + gainN + " sessions), adjusted for splits and bonuses, " + (isShort ? "lowest first among F&O stocks. " : "highest first. "),
     ud: "(Up days − down days) as % of days over " + gainLabel(udN) + ". " + (isShort ? "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return below zero, most negative first." : "Only stocks with a " + gainLabel(udN).replace("months", "month") + " return above zero.")}[sortKey] + (isShort ? " # = weakness rank among F&O stocks (1 = weakest). Shorts are limited to stocks in F&O on that day." : sortKey === "gain" ? " # = rank by this return." : " # = momentum rank.");
