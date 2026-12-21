@@ -418,7 +418,7 @@ body{padding-bottom:70px}
     <div class="mfoot">
       <span class="group"><button type="button" id="sprev">&uarr; Previous stock</button><button type="button" id="snext">Next stock &darr;</button></span>
       <span class="hint" id="mhint"></span>
-      <span class="group"><button type="button" id="dprev">&lsaquo; Day</button><button type="button" id="dnext">Day &rsaquo;</button></span>
+      <span class="group"><button type="button" id="cplay" title="Auto-play days (Space)">&#9654; Auto</button><button type="button" id="dprev">&lsaquo; Day</button><button type="button" id="dnext">Day &rsaquo;</button></span>
     </div>
     </div>
     <aside class="watch" aria-label="Watchlist">
@@ -1086,7 +1086,14 @@ async function openChart(sym, list){
   $("modal").hidden = false; document.body.style.overflow = "hidden"; stop();
   drawChart(true);
 }
-function closeChart(){ $("modal").hidden = true; document.body.style.overflow = ""; chartState.sym = null; }
+let cTimer = null;      // auto-play inside the chart popup: one trading day every 0.7 s, stops on the last day
+function cStop(){ clearInterval(cTimer); cTimer = null; const b = $("cplay"); if(b) b.innerHTML = "&#9654; Auto"; }
+function cToggle(){
+  if(cTimer) return cStop();
+  $("cplay").innerHTML = "&#10074;&#10074; Pause";
+  cTimer = setInterval(() => { const n = (pendingDay != null ? idxFor(pendingDay) : idxFor(cur)); if(n >= days.length - 1 || $("modal").hidden) cStop(); else dayStep(1); }, 700);
+}
+function closeChart(){ cStop(); $("modal").hidden = true; document.body.style.overflow = ""; chartState.sym = null; }
 function candleSeries(sym, i){          // every candle up to day i (never later), adjusted to that day's price basis, with EMA20
   const m = stockMap.get(sym), N = PX.length, out = [];
   let ep = m.ev.length - 1; while(ep >= 0 && m.ev[ep][0] > i) ep--;
@@ -1250,8 +1257,9 @@ $("mbuy").onclick = () => { flushShow(); const mine = openTrade(chartState.sym, 
 $("mhalf").onclick = () => { flushShow(); const mine = openTrade(chartState.sym, idxFor(cur)); if(mine) exitHalf(mine.id); drawChart(); };
 $("sprev").onclick = () => otherStock(-1);
 $("snext").onclick = () => otherStock(1);
-$("dprev").onclick = () => dayStep(-1);
-$("dnext").onclick = () => dayStep(1);
+$("dprev").onclick = () => { cStop(); dayStep(-1); };
+$("dnext").onclick = () => { cStop(); dayStep(1); };
+$("cplay").onclick = e => { e.currentTarget.blur(); cToggle(); };
 // day steps are coalesced: fast clicks move a pending target and one redraw runs per frame, so buy and exit are never stuck behind a backlog
 var pendingDay = null, pendingRaf = 0;
 function scheduleShow(date){ pendingDay = date; if(!pendingRaf) pendingRaf = requestAnimationFrame(flushShow); }
@@ -1589,7 +1597,7 @@ document.addEventListener("keydown", e => {
   if(e.target.id === "wsym" && e.key !== "Escape") return;
   if(e.target.id === "ema10n" && e.key !== "Escape") return;
   if(!$("modal").hidden){
-    const act = {Escape: closeChart, ArrowUp: () => otherStock(-1), ArrowDown: () => otherStock(1), ArrowLeft: () => dayStep(-1), ArrowRight: () => dayStep(1)}[e.key];
+    const act = {Escape: closeChart, " ": cToggle, ArrowUp: () => otherStock(-1), ArrowDown: () => otherStock(1), ArrowLeft: () => dayStep(-1), ArrowRight: () => dayStep(1)}[e.key];
     if(act){ e.preventDefault(); act(); }
     return;
   }
