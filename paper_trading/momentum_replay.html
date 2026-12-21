@@ -370,7 +370,8 @@ body{padding-bottom:70px}
   <div id="port"></div>
   <div class="sec"><h2>Discretionary portfolio</h2><span class="mut">Your own trades, at the close of the day shown · before costs and tax</span></div>
   <label class="autoexit"><input type="checkbox" id="autox"> Auto exit after 2 closes in a row below the stock's EMA20</label>
-    <label class="autoexit"><input type="checkbox" id="riskx"> Risk size: 1% of ₹10 lakh per trade, stop = lower of day low and entry minus 20-day ATR%</label>
+    <label class="autoexit"><input type="checkbox" id="riskx"> Risk size: 1% of ₹10 lakh per trade, stop set by the distance below</label>
+  <label class="autoexit">Stop distance <select id="slmode" aria-label="Stop distance for risk-sized trades" style="padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:inherit"><option value="atr">Tighter of day low and 20-day ATR%</option><option value="adr50">Half of the 20-day ADR%</option><option value="adr30">0.3 × the 20-day ADR%</option></select></label>
   <label class="autoexit"><input type="checkbox" id="r1x"> R1 exit: sell at the close when the loss is more than 1R (trades bought with risk size on)</label>
   <label class="autoexit"><input type="checkbox" id="lvlx"> Level SL: a risk-sized trade exits the moment the day's range touches its stop, filled at the stop with 1% slippage (not at the close)</label>
   <label class="autoexit"><input type="checkbox" id="trail40"> EMA40 trail: exit on the first close below the stock's EMA40</label>
@@ -637,7 +638,8 @@ const openTrade = (sym, i) => trades.find(t => t.s === sym && t.i <= days[i].d &
 const rupees = v => (v<0?'-':'+') + '₹' + Math.abs(Math.round(v)).toLocaleString("en-IN");
 // ---- risk size: risk 1% of the account per trade; stop = the lower of the day's low and entry minus 20-day ATR% (shorts mirror it)
 const RISK = {on: false, eq: 1000000, pct: 1};
-const RKEY = "papertrading.risk";
+const RKEY = "papertrading.risk", SLKEY = "papertrading.slmode";
+let SLMODE = "atr"; try { const v = localStorage.getItem(SLKEY); if(v === "adr50" || v === "adr30") SLMODE = v; } catch(e) {}
 try { RISK.on = JSON.parse(localStorage.getItem(RKEY)) === true; } catch(e) {}
 function riskPlan(sym, i, dir){
   const cs = candleSeries(sym, i);
@@ -647,11 +649,14 @@ function riskPlan(sym, i, dir){
   let sum = 0;
   for(let k = cs.length - 20; k < cs.length; k++){ const b = cs[k], pc = cs[k - 1].c; sum += Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)); }
   const c = last.c, atrPct = sum / 20 / c;
-  const stop = dir === -1 ? Math.min(last.h, c * (1 + atrPct)) : Math.max(last.l, c * (1 - atrPct));   // the tighter of the two stops (closest to the entry)
+  let adrPct = 0; for(let k = cs.length - 20; k < cs.length; k++) adrPct += cs[k].h / cs[k].l - 1; adrPct /= 20;   // ADR%: average of high/low - 1 over the last 20 days
+  const frac = SLMODE === "adr50" ? 0.5 : SLMODE === "adr30" ? 0.3 : 0;
+  const stop = frac ? (dir === -1 ? c * (1 + frac * adrPct) : c * (1 - frac * adrPct))                                   // ADR stop: fraction of the 20-day ADR% from the entry close
+    : dir === -1 ? Math.min(last.h, c * (1 + atrPct)) : Math.max(last.l, c * (1 - atrPct));   // default: the tighter of the two stops (closest to the entry)
   const per = Math.abs(stop - c);
   if(!(per > 0)) return {err: "Stop is at the entry price"};
   const risk = RISK.eq * RISK.pct / 100, qty = Math.floor(risk / per);
-  return {c, stop, atrPct, risk, per, qty, amt: qty * c};
+  return {c, stop, atrPct, adrPct, risk, per, qty, amt: qty * c};
 }
 function buy(sym, dir){
   flushShow();
@@ -671,7 +676,7 @@ function buy(sym, dir){
     if(rp.err) return msg.textContent = rp.err;
     if(rp.qty < 1) return msg.textContent = `Stop is ₹${rp.per.toFixed(2)} from the price, so 1% risk (₹${Math.round(rp.risk).toLocaleString("en-IN")}) buys less than one share`;
     amt = rp.amt; extra = {q: rp.qty, sl: rp.stop};
-    riskMsg = `Risk size: ${rp.qty} shares at ₹${rp.c.toFixed(2)}, stop ₹${rp.stop.toFixed(2)} (${(rp.per / rp.c * 100).toFixed(1)}% away), risking ₹${Math.round(rp.qty * rp.per).toLocaleString("en-IN")}`;
+    riskMsg = `Risk size: ${rp.qty} shares at ₹${rp.c.toFixed(2)}, stop ₹${rp.stop.toFixed(2)} (${(rp.per / rp.c * 100).toFixed(1)}% away${SLMODE === "atr" ? "" : ", " + (SLMODE === "adr50" ? "half" : "0.3 ×") + " of ADR " + (rp.adrPct * 100).toFixed(1) + "%"}), risking ₹${Math.round(rp.qty * rp.per).toLocaleString("en-IN")}`;
   }
   trades.push(Object.assign({id: Date.now() + Math.random(), s: sym, i: days[i].d, a: amt, o: null}, dir === -1 ? {d: -1} : {}, extra));
   save(); show(cur);
@@ -722,6 +727,9 @@ function exitHalf(id){              // books half at this close: the trade split
 $("autox").checked = autoOn;
 $("autox").onchange = e => { autoOn = e.target.checked; try { localStorage.setItem(AKEY, autoOn ? "1" : "0"); } catch(x) {} show(cur); };
 $("riskx").checked = RISK.on;
+$("slmode").value = SLMODE;
+$("slmode").onchange = e => { SLMODE = e.target.value; try { localStorage.setItem(SLKEY, SLMODE); } catch(x) {}
+  if(!RISK.on){ RISK.on = true; $("riskx").checked = true; try { localStorage.setItem(RKEY, "true"); } catch(x) {} } };   // picking a stop distance turns risk size on
 $("riskx").onchange = e => { RISK.on = e.target.checked; try { localStorage.setItem(RKEY, JSON.stringify(RISK.on)); } catch(x) {} };
 $("stx").checked = stOn;
 $("stx").onchange = e => { stOn = e.target.checked; try { localStorage.setItem(STKEY, JSON.stringify(stOn)); } catch(x) {} show(cur); };
