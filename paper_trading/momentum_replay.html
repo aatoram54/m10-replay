@@ -414,7 +414,7 @@ body{padding-bottom:70px}
     <div class="cmain">
     <div class="mhead"><span class="msym" id="msym"></span><span class="mprice" id="mprice"></span><span class="chips" id="chips"></span>
       <span class="right"><button class="solo" id="mwatch" type="button"></button><button class="solo" id="mhalf" type="button" hidden>Exit half</button><button class="primary" id="mbuy" type="button">Buy</button><button class="solo" id="mclose" type="button" title="Close (Esc)">&times;</button></span></div>
-    <div class="mbar"><span id="legend"></span><label class="autoexit" style="margin:0 8px;white-space:nowrap"><input type="checkbox" id="ema10x"> EMA <input type="number" id="ema10n" min="2" max="400" step="1" value="10" aria-label="Moving average period in days" style="width:56px;padding:3px 6px;margin-left:4px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:inherit"></label><label class="autoexit" style="margin:0 8px;white-space:nowrap" title="Rolling Sharpe ratio under the price, with lines at 0 and at the minimum chosen in the Sharpe screener"><input type="checkbox" id="shx"> Sharpe</label><span class="seg" id="range2"><button data-n="63">3M</button><button data-n="126">6M</button><button data-n="252">1Y</button><button data-n="504">2Y</button></span></div>
+    <div class="mbar"><span id="legend"></span><label class="autoexit" style="margin:0 8px;white-space:nowrap"><input type="checkbox" id="ema10x"> EMA <input type="number" id="ema10n" min="2" max="400" step="1" value="10" aria-label="Moving average period in days" style="width:56px;padding:3px 6px;margin-left:4px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:inherit"></label><span class="seg" id="range2"><button data-n="63">3M</button><button data-n="126">6M</button><button data-n="252">1Y</button><button data-n="504">2Y</button></span></div>
     <div id="cwrap"><canvas id="candles" aria-label="Candlestick chart with 20 day EMA"></canvas></div>
     <div class="mfoot">
       <span class="group"><button type="button" id="sprev">&uarr; Previous stock</button><button type="button" id="snext">Next stock &darr;</button></span>
@@ -1130,9 +1130,6 @@ $("ema10n").onchange = e => {          // any period from 2 to 400 days; the lin
   chartState.data = null; if(chartState.sym) drawChart(true);
 };
 $("ema10x").checked = ema10On;
-var SHLKEY = "papertrading.shline", shLineOn = true; try { shLineOn = JSON.parse(localStorage.getItem(SHLKEY)) !== false; } catch(e) {}
-$("shx").checked = shLineOn;
-$("shx").onchange = e => { shLineOn = e.target.checked; try { localStorage.setItem(SHLKEY, JSON.stringify(shLineOn)); } catch(x) {} drawChart(); };
 $("ema10x").onchange = e => { ema10On = e.target.checked; try { localStorage.setItem(E10KEY, JSON.stringify(ema10On)); } catch(x) {} drawChart(); };
 const money = v => v.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 function drawChart(fresh){
@@ -1141,13 +1138,6 @@ function drawChart(fresh){
   renderWatch();
   if(fresh || !st.data || st.data.sym !== st.sym || st.data.i !== i) st.data = {sym: st.sym, i, bars: candleSeries(st.sym, i)};
   const all = st.data.bars;
-  if(st.data.shN !== shN){            // rolling Sharpe (mean / sd of the last shN daily returns, annualised) on the same adjusted prices as the candles
-    let s1 = 0, s2 = 0; const rr = [0];
-    all.forEach((b, q) => { b.sh = null; if(!q) return; const d = b.c / all[q-1].c - 1; rr[q] = d; s1 += d; s2 += d*d;
-      if(q > shN){ const o = rr[q - shN]; s1 -= o; s2 -= o*o; }
-      if(q >= shN){ const mu = s1 / shN, vr = (s2 - shN*mu*mu) / (shN - 1); b.sh = vr > 0 ? mu / Math.sqrt(vr) * Math.sqrt(252) : null; } });
-    st.data.shN = shN;
-  }
   $("msym").textContent = st.sym;
   const pos = st.list.indexOf(st.sym);
   $("mhint").textContent = `${pos+1} of ${st.list.length} in this list · up to ${nice(days[i].d)} · scroll to zoom, drag to pan`;
@@ -1177,7 +1167,7 @@ function drawChart(fresh){
   $("mprice").innerHTML = `₹${money(last_.c)}<small class="${chg>=0?'up':'dn'}">${chg===null?'':sign(chg,2)+'%'}</small>`;
   const css = getComputedStyle(document.documentElement), col = n_ => css.getPropertyValue(n_).trim();
   const up = col("--up"), dn = col("--dn"), mut = col("--mut"), line = col("--line"), ema = "#f59e0b";
-  const axis = 66, foot = 22, top = 8, plotW = W - axis, volH = (H - foot) * 0.18, shH = shLineOn ? (H - foot) * 0.17 : 0, priceH = H - foot - volH - top - 6 - (shLineOn ? shH + 6 : 0), shTop = top + priceH + 6;
+  const axis = 66, foot = 22, top = 8, plotW = W - axis, volH = (H - foot) * 0.18, priceH = H - foot - volH - top - 6;
   let lo = Math.min(...view.map(b => Math.min(b.l, b.e))), hi = Math.max(...view.map(b => Math.max(b.h, b.e)));
   const eb = mine ? all.find(b => b.k === byDate.get(mine.i)) : null, entryPx = eb ? eb.c : null;   // your buy price, on the same price basis as the candles
   if(entryPx !== null){ const span = hi - lo; if(entryPx > lo - span*0.5 && entryPx < hi + span*0.5){ lo = Math.min(lo, entryPx); hi = Math.max(hi, entryPx); } }   // keep the entry line on screen unless it is far away
@@ -1208,18 +1198,6 @@ function drawChart(fresh){
   });
   g.strokeStyle = ema; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); view.forEach((b,k) => k ? g.lineTo(X(k), Y(b.e)) : g.moveTo(X(k), Y(b.e))); g.stroke(); g.lineWidth = 1;
   if(ema10On){ g.strokeStyle = "#38bdf8"; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); view.forEach((b,k) => k ? g.lineTo(X(k), Y(b.e10)) : g.moveTo(X(k), Y(b.e10))); g.stroke(); g.lineWidth = 1; }
-  if(shLineOn){                       // Sharpe panel between the price and the volume
-    const vals = view.map(b => b.sh).filter(v => v !== null);
-    let s_lo = Math.min(0, ...vals), s_hi = Math.max(shMin, ...vals); const sp = (s_hi - s_lo) * 0.08 || 0.5; s_lo -= sp; s_hi += sp;
-    const SY = v => shTop + (s_hi - v) / (s_hi - s_lo) * shH;
-    g.strokeStyle = line; g.beginPath(); g.moveTo(0, Math.round(shTop)+.5); g.lineTo(plotW, Math.round(shTop)+.5); g.moveTo(0, Math.round(shTop+shH)+.5); g.lineTo(plotW, Math.round(shTop+shH)+.5); g.stroke();
-    g.beginPath(); g.moveTo(0, Math.round(SY(0))+.5); g.lineTo(plotW, Math.round(SY(0))+.5); g.stroke();
-    g.setLineDash([5,4]); g.strokeStyle = up; g.beginPath(); g.moveTo(0, Math.round(SY(shMin))+.5); g.lineTo(plotW, Math.round(SY(shMin))+.5); g.stroke(); g.setLineDash([]);
-    g.fillStyle = mut; g.textAlign = "left"; g.fillText("0", plotW + 8, SY(0)); g.fillText(String(shMin), plotW + 8, SY(shMin));
-    g.strokeStyle = "#a78bfa"; g.lineWidth = 1.8; g.lineJoin = "round"; g.beginPath(); let started = false;
-    view.forEach((b,k) => { if(b.sh === null){ started = false; return; } started ? g.lineTo(X(k), SY(b.sh)) : g.moveTo(X(k), SY(b.sh)); started = true; }); g.stroke(); g.lineWidth = 1;
-    st.shGeom = {SY};
-  }
   const accent = col("--accent");
   for(const t of trades.filter(t => t.s === st.sym)){       // your own buys and sells
     for(const [date, buy] of (dirOf(t) === -1 ? [[t.i, false], [exitOf(t), true]] : [[t.i, true], [exitOf(t), false]])){
@@ -1258,10 +1236,6 @@ function drawChart(fresh){
     if(st.hover.y < top + priceH) tag(st.hover.y, money(hi - (st.hover.y - top)/priceH*(hi-lo)), "#4b5565");
     if(b.k >= 0){ const text = nice(days[b.k].d), w = g.measureText(text).width + 14, x = Math.max(w/2, Math.min(plotW - w/2, X(k)));
       g.fillStyle = "#4b5565"; g.fillRect(x - w/2, H-foot+2, w, 18); g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(text, x, H-foot+11); }
-  }
-  if(shLineOn){
-    const v = b.sh, txt = "Sharpe " + gainLabel(shN) + ": " + (v === null || v === undefined ? "-" : v.toFixed(2));
-    g.font = "bold 11px 'Segoe UI',system-ui,sans-serif"; g.textAlign = "left"; g.fillStyle = v !== null && v !== undefined && v > shMin ? up : mut; g.fillText(txt, 8, shTop + 10); g.font = "11px 'Segoe UI',system-ui,sans-serif";
   }
   const before = all[all.indexOf(b)-1], move = before ? (b.c/before.c-1)*100 : null;
   $("legend").innerHTML = `<span>${b.k >= 0 ? nice(days[b.k].d) : ''}</span><span>O <b>${money(b.o)}</b></span><span>H <b>${money(b.h)}</b></span><span>L <b>${money(b.l)}</b></span><span>C <b>${money(b.c)}</b></span>` +
