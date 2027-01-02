@@ -1485,7 +1485,7 @@ $("wopen").onclick = async () => {
 $("wopen").textContent = watch.length ? `★ Watchlist ${watch.length}` : "★ Watchlist";
 
 // ---- "Update data": talks to the helper on this PC (started by "Open M10 Replay.bat")
-const UPDATE_TOKEN = "7cc637859fc2208bcfdebbc73866728f";
+const UPDATE_TOKEN = "";
 const helper = (path, method) => fetch("http://127.0.0.1:8765" + path, {method: method || "GET", headers: {"X-Token": UPDATE_TOKEN}})
   .then(r => { if(!r.ok) throw new Error(r.status); return r.json(); });
 let updating = false;
